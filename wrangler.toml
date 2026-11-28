@@ -1,10 +1,10 @@
-name = "rippling"
+name = "lhlt"
 compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "rippling-test"
-database_id = "14ea9388-168e-417b-a1af-d1c99726c0ec"
+database_name = "lhlt"
+database_id = "REPLACE_WITH_YOUR_DATABASE_ID"
 
 [pages]
 pages_build_output_dir = "public"

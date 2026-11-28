@@ -1,8 +1,8 @@
 {
-  // 测试 Worker 的配置（独立于 Pages 的 wrangler.toml）
-  // 用法：npx wrangler deploy --config wrangler.worker.jsonc
+  // Worker 部署配置（与 Pages 版 wrangler.toml 相互独立）
+  // 用法：npm run deploy  （= build + wrangler deploy --config wrangler.worker.jsonc）
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "longgaobei-final",
+  "name": "lhlt",
   "main": "src/worker.ts",
   "compatibility_date": "2025-07-18",
   "compatibility_flags": ["nodejs_compat"],
@@ -15,25 +15,27 @@
     "not_found_handling": "single-page-application"
   },
 
-  // D1：先连测试库，切生产时只改这一处
+  // D1 绑定：binding 必须是 DB（代码只认这个名）
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "longgao",
-      "database_id": "88689860-1a54-43ab-b1f7-47a2df08ca59"
+      "database_name": "lhlt",
+      "database_id": "REPLACE_WITH_YOUR_DATABASE_ID"
     }
   ],
 
-  // workers.dev 保留（国内不可达，但本地/隧道里调试方便，也是旧链接的兜底）
+  // 非敏感环境变量；密钥类（ENCRYPTION_KEY / B2_*）用 wrangler secret put 写入
+  "vars": {
+    "DATABASE_ID": "REPLACE_WITH_YOUR_DATABASE_ID",
+    "TRUSTED_ORIGINS": "https://lhlt.chasonwang.win"
+  },
+
+  // workers.dev 兜底地址（国内多不可达，仅调试用）
   "workers_dev": true,
 
-  // 自定义域名：workers.dev 在国内基本不可达（共享域名），用自己的域名才行
-  // 这是 Custom Domain（不是普通 Route），Cloudflare 会自动建 DNS 记录并签发证书
-  "routes": [
-    { "pattern": "longgaobei.618271.xyz", "custom_domain": true },
-    // 短地址：学生手打更省事，老站点公告里就指向它
-    { "pattern": "lg.618271.xyz", "custom_domain": true }
-  ],
+  // 自定义域名：chasonwang.win 的 NS 已指向 Cloudflare（tessa/javier.ns.cloudflare.com）
+  // Custom Domain 会自动建 DNS 记录并签发证书，无需手工加 CNAME
+  "routes": [{ "pattern": "lhlt.chasonwang.win", "custom_domain": true }],
 
   "observability": { "enabled": true }
 }
