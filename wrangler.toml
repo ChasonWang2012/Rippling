@@ -4,7 +4,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "lhlt"
-database_id = "REPLACE_WITH_YOUR_DATABASE_ID"
+database_id = "bb1035de-6a98-41c8-87f1-155642c1e02a"
 
 [pages]
 pages_build_output_dir = "public"
