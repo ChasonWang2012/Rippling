@@ -81,7 +81,7 @@ const checkinOpen = ref(false);
 /** 今日运势展示用颜色（凶：浅色主题纯黑，深色主题浅灰） */
 const fortuneColor = computed(() => {
   const f = checkin.value?.fortune;
-  if (!f) return "var(--c-text)";
+  if (!f) return "var(--c-text-soft)";
   if (f.group === "bad") return theme.preset === "dark" ? "#D1D5DB" : "#111827";
   if (f.group === "neutral") return "#16A34A";
   return "#DC2626";
@@ -329,8 +329,7 @@ function goCreatePost(): void {
       <!-- 广告位：有图用图，没图用主题渐变；点「招租」直接去发工单 -->
       <div
         v-if="ad.enabled"
-        class="relative flex-1 cursor-pointer overflow-hidden rounded-xl border border-line"
-        style="aspect-ratio: 2 / 1"
+        class="relative h-24 flex-1 cursor-pointer overflow-hidden rounded-xl border border-line"
         role="button"
         tabindex="0"
         @click="onAdClick"
@@ -350,7 +349,7 @@ function goCreatePost(): void {
         />
         <!-- 压一层暗色：保证任何底图上白字都读得清（没文字时不动图） -->
         <div v-if="ad.title || ad.subtitle || ad.badge" class="absolute inset-0 bg-black/35" />
-        <div class="relative flex h-full flex-col justify-between p-2.5">
+        <div class="relative flex h-full flex-col justify-between p-2">
           <span
             v-if="ad.badge"
             class="self-start rounded bg-black/35 px-1.5 py-0.5 text-[10px] leading-none text-white"
@@ -358,10 +357,10 @@ function goCreatePost(): void {
             {{ ad.badge }}
           </span>
           <div class="min-w-0">
-            <p class="truncate text-[13px] font-semibold leading-tight text-white">
+            <p class="truncate text-xs font-semibold leading-tight text-white">
               {{ ad.title }}
             </p>
-            <p v-if="ad.subtitle" class="mt-1 line-clamp-2 text-[10px] leading-snug text-white/85">
+            <p v-if="ad.subtitle" class="mt-0.5 line-clamp-2 text-[9px] leading-tight text-white/80">
               {{ ad.subtitle }}
             </p>
           </div>
@@ -371,19 +370,16 @@ function goCreatePost(): void {
       <!-- 每日一签：与广告等高的小框 -->
       <button
         type="button"
-        class="flex shrink-0 flex-col items-center justify-between rounded-xl border border-line bg-surface px-1 py-2 text-center"
-        :class="ad.enabled ? 'w-[5.25rem]' : 'flex-1'"
+        class="flex shrink-0 flex-col items-center justify-between rounded-xl border border-line bg-surface px-1 py-1.5 text-center"
+        :class="ad.enabled ? 'w-[5rem]' : 'flex-1'"
         @click="openCheckin"
       >
-        <span class="text-[10px] text-ink-soft">每日一签</span>
-        <span class="text-[22px] font-bold leading-tight" :style="{ color: fortuneColor }">
-          {{ checkin ? checkin.fortune.levelName : "求签" }}
-        </span>
-        <span class="text-[10px] text-ink-soft">
-          {{ checkin ? `连签 ${checkin.streak} 天` : "点我看看" }}
+        <span class="text-[9px] leading-none text-ink-soft">每日一签</span>
+        <span class="text-lg font-bold leading-none" :style="{ color: fortuneColor }">
+          {{ checkin?.fortune ? checkin.fortune.levelName : "？" }}
         </span>
         <span
-          class="mt-1 w-full rounded-md py-1 text-[10px] font-medium"
+          class="w-full rounded-md py-0.5 text-[9px] font-medium leading-tight"
           :class="checkin?.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary text-white'"
         >
           {{ checkin?.checkedIn ? "已打卡" : auth.isLoggedIn ? "打卡 +2" : "登录打卡" }}
@@ -482,10 +478,19 @@ function goCreatePost(): void {
       >
         <div class="mb-3 flex items-center justify-between">
           <h3 class="font-semibold">每日一签</h3>
-          <span class="text-xs text-ink-soft">{{ checkin?.fortune.date ?? "" }}</span>
+          <span class="text-xs text-ink-soft">{{ checkin?.fortune?.date ?? "" }}</span>
         </div>
 
         <template v-if="checkin">
+          <!-- 未打卡：签文不揭晓 -->
+          <div v-if="!checkin.fortune" class="py-6 text-center">
+            <p class="text-4xl font-bold leading-none text-ink-soft">？</p>
+            <p class="mt-3 text-xs leading-relaxed text-ink-soft">
+              今日签文还没揭晓<br />打卡后立刻查看运势
+            </p>
+          </div>
+
+          <template v-else>
           <div class="text-center">
             <p class="text-3xl font-bold" :style="{ color: fortuneColor }">
               {{ checkin.fortune.levelName }}
@@ -515,6 +520,7 @@ function goCreatePost(): void {
               </p>
             </div>
           </div>
+          </template>
 
           <p class="mt-3 text-center text-[11px] text-ink-soft">
             连续打卡 {{ checkin.streak }} 天 · 当前活跃度 {{ checkin.activityPoints }}

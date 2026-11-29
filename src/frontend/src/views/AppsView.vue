@@ -28,6 +28,12 @@ const APPS = [
     note: "参与或创建投票",
   },
   {
+    name: "提交工单",
+    icon: "send",
+    to: "/ticket/create?type=general",
+    note: "Bug 反馈 / 功能建议 / 一般咨询",
+  },
+  {
     name: "创建板块",
     icon: "plusSquare",
     to: "/ticket/create?type=block_create",

@@ -8,8 +8,10 @@
 import { computed, ref } from "vue";
 import MarkdownRenderer from "../markdown/MarkdownRenderer.vue";
 import AppSvgIcon from "../layout/AppSvgIcon.vue";
+import ImageCaptcha from "../common/ImageCaptcha.vue";
+import { showToast } from "../../utils/toast";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** 输入框占位文案 */
     placeholder?: string;
@@ -19,9 +21,22 @@ withDefaults(
   { placeholder: "写下你的评论…（支持 Markdown）", busy: false }
 );
 
+/** 提交载荷（含图形验证码） */
+interface CommentSubmitPayload {
+  content: string;
+  authorVisible: boolean;
+  captchaToken: string;
+  captchaAnswer: string;
+}
+
 const emit = defineEmits<{
-  /** 提交评论：内容 + 是否公开署名 */
-  submit: [content: string, authorVisible: boolean];
+  /**
+   * 提交评论
+   *
+   * @param payload 内容 + 署名 + 验证码
+   * @param done    提交结果回调：成功才清空输入，失败保留内容并换一张验证码
+   */
+  submit: [payload: CommentSubmitPayload, done: (ok: boolean) => void];
 }>();
 
 const content = ref("");
@@ -30,16 +45,39 @@ const anonymous = ref(false);
 /** 预览模式 */
 const preview = ref(false);
 
+/** 图形验证码 */
+const captchaEl = ref<InstanceType<typeof ImageCaptcha> | null>(null);
+const captchaAnswer = ref("");
+const captchaToken = ref("");
+
 /** 预览内容（空时占位） */
 const previewContent = computed(() => content.value || "（暂无内容）");
 
-/** 发送 */
+/** 发送（先过图形验证码） */
 function onSubmit(): void {
   const text = content.value.trim();
-  if (!text) return;
-  emit("submit", text, !anonymous.value);
-  content.value = "";
-  preview.value = false;
+  if (!text || props.busy) return;
+  if (!captchaToken.value || !captchaAnswer.value.trim()) {
+    showToast("请先输入图形验证码", "info");
+    return;
+  }
+
+  emit(
+    "submit",
+    {
+      content: text,
+      authorVisible: !anonymous.value,
+      captchaToken: captchaToken.value,
+      captchaAnswer: captchaAnswer.value.trim(),
+    },
+    (ok: boolean) => {
+      // 验证码一次性：无论成败都换一张
+      captchaEl.value?.refresh();
+      if (!ok) return;
+      content.value = "";
+      preview.value = false;
+    }
+  );
 }
 
 /** 聚焦输入框（回复定位用） */
@@ -67,6 +105,15 @@ defineExpose({ focus });
       :placeholder="placeholder"
       maxlength="300"
     />
+
+    <!-- 图形验证码 -->
+    <div class="mt-1.5 px-1">
+      <ImageCaptcha
+        ref="captchaEl"
+        v-model="captchaAnswer"
+        @update:token="captchaToken = $event"
+      />
+    </div>
 
     <!-- 工具行：匿名 + 预览切换 + 发送 -->
     <div class="mt-1.5 flex items-center gap-3 px-1">

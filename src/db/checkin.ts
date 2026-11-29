@@ -34,8 +34,8 @@ interface CheckinRow {
 export interface CheckinState {
   /** 今天是否已打卡 */
   checkedIn: boolean;
-  /** 今日运势（未打卡也有，点开即见） */
-  fortune: DailyFortune;
+  /** 今日运势：**打卡之后才返回**（未打卡为 null，先打卡再揭晓） */
+  fortune: DailyFortune | null;
   /** 连续打卡天数（未打卡时表示「如果现在打卡会变成几天」） */
   streak: number;
   /** 已打卡时：本次获得的活跃度 */
@@ -95,7 +95,7 @@ export async function getCheckinState(
     };
   }
 
-  // 未打卡：给出今日签文 + 若现在打卡的连签天数
+  // 未打卡：不给签文（打卡后才揭晓），只预告连签天数
   const yRow = await db
     .prepare("SELECT streak FROM user_checkin WHERE userId = ? AND checkinDate = ?")
     .bind(userId, yesterdayOf(today))
@@ -103,7 +103,7 @@ export async function getCheckinState(
 
   return {
     checkedIn: false,
-    fortune: drawFortune(userId, today),
+    fortune: null,
     streak: (yRow?.streak ?? 0) + 1,
     pointsAwarded: 0,
     activityPoints: info.activityPoints,

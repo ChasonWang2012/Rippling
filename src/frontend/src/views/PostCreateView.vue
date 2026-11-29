@@ -22,6 +22,7 @@ import { getBlockDetail, getBlockList } from "../api/block";
 import { showToast } from "../utils/toast";
 import type { BlockInfo, SearchUserResult } from "../types";
 import UserAvatar from "../components/user/UserAvatar.vue";
+import ImageCaptcha from "../components/common/ImageCaptcha.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -39,6 +40,11 @@ const title = ref("");
 const content = ref("");
 const preview = ref(false);
 const submitting = ref(false);
+
+/** 图形验证码（发帖必须过） */
+const captchaEl = ref<InstanceType<typeof ImageCaptcha> | null>(null);
+const captchaAnswer = ref("");
+const captchaToken = ref("");
 
 /** 发布模式：公开 / 仅自己 / 指定用户 / 板块 */
 const mode = ref<"public" | "private" | "selected" | "block">("public");
@@ -135,6 +141,12 @@ const validationError = computed(() => {
 /** 提交发帖 */
 async function onSubmit(): Promise<void> {
   if (validationError.value || submitting.value) return;
+
+  if (!captchaToken.value || !captchaAnswer.value.trim()) {
+    showToast("请先输入图形验证码", "info");
+    return;
+  }
+
   submitting.value = true;
   try {
     const result = await createPost({
@@ -143,11 +155,14 @@ async function onSubmit(): Promise<void> {
       visibility: mode.value === "selected" ? "selected" : mode.value === "private" ? "private" : "public",
       visibleUserIds: mode.value === "selected" ? selectedUsers.value.map((u) => u.userId) : undefined,
       blockId: mode.value === "block" ? selectedBlockId.value : undefined,
+      captchaToken: captchaToken.value,
+      captchaAnswer: captchaAnswer.value.trim(),
     });
     showToast("发布成功", "success");
     router.replace({ name: "post-detail", params: { id: result.id } });
   } catch {
-    // client.ts 已自动 Toast 后端错误信息
+    // client.ts 已自动 Toast 后端错误信息；验证码一次性，失败就换一张
+    captchaEl.value?.refresh();
   } finally {
     submitting.value = false;
   }
@@ -370,6 +385,16 @@ onMounted(() => {
         </p>
       </div>
     </section>
+
+    <!-- 图形验证码 -->
+    <div class="mt-4 px-1">
+      <p class="mb-1.5 text-[11px] text-ink-soft">图形验证码（防机器人发帖）</p>
+      <ImageCaptcha
+        ref="captchaEl"
+        v-model="captchaAnswer"
+        @update:token="captchaToken = $event"
+      />
+    </div>
 
     <!-- 校验提示 -->
     <p v-if="validationError && content" class="mt-3 px-1 text-xs text-red-400">

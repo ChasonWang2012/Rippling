@@ -441,7 +441,8 @@ export type TicketType =
   | "verification"
   | "block_create"
   | "account_deletion"
-  | "timeline_submit";
+  | "timeline_submit"
+  | "general";
 
 /** 工单 */
 export interface TicketInfo {

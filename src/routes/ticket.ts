@@ -65,6 +65,7 @@ import {
   DEFAULT_USER_PERMISSIONS,
 } from "../shared/permissions";
 import { checkRateLimit } from "../utils/rate-limit";
+import { isTurnstileConfigured, verifyTurnstileToken } from "../utils/turnstile";
 import {
   UNAUTHORIZED,
   NOT_FOUND,
@@ -95,6 +96,8 @@ const TICKET_TYPE_PERMISSIONS: Record<string, number | null> = {
   block_create: PERM_SUBMIT_BLOCK_CREATE,
   account_deletion: null,
   timeline_submit: PERM_SUBMIT_TIMELINE,
+  // 一般工单（Bug 反馈 / 建议 / 咨询）：登录即可提交，无需额外权限
+  general: null,
 };
 
 /** 工单类型中文名（用于通知文案） */
@@ -106,6 +109,7 @@ const TICKET_TYPE_LABELS: Record<string, string> = {
   block_create: "创建板块",
   account_deletion: "账号注销",
   timeline_submit: "大事记提交",
+  general: "一般工单",
 };
 
 /** 处理动作中文名（用于通知文案） */
@@ -127,7 +131,11 @@ const ALLOWED_ACTIONS: Record<string, HandleAction[]> = {
   block_create: ["approve", "reject"],
   account_deletion: ["approve", "reject"],
   timeline_submit: ["approve", "reject"],
+  general: ["ignore", "reject"],
 };
+
+/** 一般工单的分类（存 extraData.category） */
+const GENERAL_CATEGORIES = ["bug", "suggestion", "consult"] as const;
 
 /** 用户可申请的权限白名单：权限名 → 权限位（权限名需写在工单 title 中） */
 const REQUESTABLE_PERMISSIONS: Record<string, number> = {
@@ -444,6 +452,14 @@ ticketRoutes.post("/", async (c) => {
     return errorResponse(c, VALIDATION_ERROR, "请求体格式错误");
   }
 
+  // 人机校验：配置了 Turnstile 就必须过（工单是最容易被脚本刷的入口）
+  if (isTurnstileConfigured(c.env)) {
+    const turnstileToken = (body.turnstileToken as string) ?? "";
+    if (!turnstileToken || !(await verifyTurnstileToken(c.env, turnstileToken))) {
+      return errorResponse(c, VALIDATION_ERROR, "人机验证未通过，请刷新后重试");
+    }
+  }
+
   const type = (body.type as string) ?? "";
   const title = (body.title as string) ?? "";
   const content = (body.content as string) ?? "";
@@ -490,6 +506,13 @@ ticketRoutes.post("/", async (c) => {
     const eventDate = (extraData?.eventDate as string) ?? "";
     if (!DATE_REGEX.test(eventDate)) {
       return errorResponse(c, VALIDATION_ERROR, "extraData.eventDate 格式须为 YYYY-MM-DD");
+    }
+  }
+
+  if (type === "general") {
+    const category = (extraData?.category as string) ?? "";
+    if (!GENERAL_CATEGORIES.includes(category as (typeof GENERAL_CATEGORIES)[number])) {
+      return errorResponse(c, VALIDATION_ERROR, "extraData.category 须为 bug / suggestion / consult");
     }
   }
 
@@ -672,6 +695,10 @@ ticketRoutes.post("/handle", async (c) => {
         break;
       case "timeline_submit":
         resultText = await handleTimelineSubmit(c.env.DB, ticket, action as HandleAction, reason, user.id);
+        break;
+      case "general":
+        // 一般工单不触发任何自动操作，管理员填的结果就是最终答复
+        resultText = reason?.trim() || "已收到，管理员已查看";
         break;
       default:
         return errorResponse(c, VALIDATION_ERROR, "未知的工单类型");

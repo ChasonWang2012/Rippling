@@ -139,15 +139,34 @@ async function onToggleLike(): Promise<void> {
 }
 
 /** 提交回复 */
-async function onSubmit(content: string, authorVisible: boolean): Promise<void> {
-  if (!requireLogin()) return;
+async function onSubmit(
+  payload: {
+    content: string;
+    authorVisible: boolean;
+    captchaToken: string;
+    captchaAnswer: string;
+  },
+  done: (ok: boolean) => void
+): Promise<void> {
+  if (!requireLogin()) {
+    done(false);
+    return;
+  }
   submitting.value = true;
   try {
-    await createComment(commentId, content, authorVisible);
+    await createComment({
+      parentId: commentId,
+      content: payload.content,
+      authorVisible: payload.authorVisible,
+      captchaToken: payload.captchaToken,
+      captchaAnswer: payload.captchaAnswer,
+    });
     showToast("回复成功", "success");
     await loadReplies();
+    done(true);
   } catch {
     // client.ts 已自动 Toast
+    done(false);
   } finally {
     submitting.value = false;
   }

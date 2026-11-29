@@ -35,6 +35,7 @@ import {
 import type { ArchiveEnv } from "../utils/archive";
 import type { CurrentUser } from "../utils/permission";
 import { checkRateLimit } from "../utils/rate-limit";
+import { checkImageCaptcha, CAPTCHA_INVALID } from "../utils/captcha-guard";
 import {
   PERM_CREATE_POST,
   PERM_COMMENT,
@@ -121,6 +122,14 @@ postRoutes.post("/", requirePermission(PERM_CREATE_POST), async (c) => {
     return c.json(
       { success: false, error: { code: VALIDATION_ERROR.code, message: "请求体格式错误" } },
       VALIDATION_ERROR.statusCode as any
+    );
+  }
+
+  // 图形验证码：挡住脚本批量发帖
+  if (!(await checkImageCaptcha(c.env, body))) {
+    return c.json(
+      { success: false, error: { code: CAPTCHA_INVALID.code, message: CAPTCHA_INVALID.message } },
+      CAPTCHA_INVALID.statusCode as any
     );
   }
 
@@ -324,6 +333,14 @@ postRoutes.post("/comment", requirePermission(PERM_COMMENT), async (c) => {
     return c.json(
       { success: false, error: { code: VALIDATION_ERROR.code, message: "请求体格式错误" } },
       VALIDATION_ERROR.statusCode as any
+    );
+  }
+
+  // 图形验证码：回帖同样要求
+  if (!(await checkImageCaptcha(c.env, body))) {
+    return c.json(
+      { success: false, error: { code: CAPTCHA_INVALID.code, message: CAPTCHA_INVALID.message } },
+      CAPTCHA_INVALID.statusCode as any
     );
   }
 

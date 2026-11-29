@@ -13,6 +13,7 @@ export const TICKET_TYPE_LABELS: Record<string, string> = {
   block_create: "创建板块",
   account_deletion: "账号注销",
   timeline_submit: "大事记提交",
+  general: "一般工单",
 };
 
 /** 工单状态中文名 */
@@ -43,6 +44,7 @@ export const TICKET_ALLOWED_ACTIONS: Record<string, string[]> = {
   block_create: ["approve", "reject"],
   account_deletion: ["approve", "reject"],
   timeline_submit: ["approve", "reject"],
+  general: ["ignore", "reject"],
 };
 
 /** 工单类型中文名（未知类型原样返回） */

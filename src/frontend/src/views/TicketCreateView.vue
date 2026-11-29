@@ -13,9 +13,12 @@
   提交走 api/ticket.ts createTicket，成功后跳「我的工单」。
 -->
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { createTicket } from "../api/ticket";
+import { getCaptchaConfig } from "../api/captcha";
+import { getCaptcha as getAuthCaptcha } from "../api/auth";
+import TurnstileBox from "../components/common/TurnstileBox.vue";
 import { showToast } from "../utils/toast";
 import type { TicketType } from "../types";
 
@@ -56,7 +59,18 @@ const TYPE_META: Record<TicketType, { heading: string; hint: string }> = {
     heading: "注销账号",
     hint: "注销后账号数据将被处理，请谨慎操作。",
   },
+  general: {
+    heading: "提交工单",
+    hint: "遇到 Bug、有功能建议，或只是想问点事，都可以在这里提交。",
+  },
 };
+
+/** 一般工单的分类（存 extraData.category） */
+const GENERAL_CATEGORIES = [
+  { value: "bug", label: "Bug 反馈", prefix: "【Bug】" },
+  { value: "suggestion", label: "功能建议", prefix: "【建议】" },
+  { value: "consult", label: "一般咨询", prefix: "【咨询】" },
+] as const;
 
 /** 可申请的权限白名单（与后端 REQUESTABLE_PERMISSIONS 一致；title 须含英文 key） */
 const REQUESTABLE_PERMISSIONS = [
@@ -95,18 +109,54 @@ const reportTargetId = ref<string>((route.query.targetId as string) ?? "");
 const requestedPermission = ref<string>(REQUESTABLE_PERMISSIONS[0].key);
 /** verification：附件链接（可选） */
 const attachmentUrl = ref("");
+/** general：分类 */
+const generalCategory = ref<"bug" | "suggestion" | "consult">("bug");
 
 const submitting = ref(false);
 
+/** Cloudflare Turnstile（工单提交必须过） */
+const turnstileSiteKey = ref("");
+const turnstileToken = ref("");
+const turnstileEl = ref<InstanceType<typeof TurnstileBox> | null>(null);
+
+/** 读配置：服务端启用 Turnstile 才渲染（主接口失败时用注册接口兜底） */
+onMounted(async () => {
+  try {
+    const cfg = await getCaptchaConfig();
+    if (cfg.turnstile.enabled) turnstileSiteKey.value = cfg.turnstile.siteKey;
+    return;
+  } catch {
+    // 走下面的兜底
+  }
+  try {
+    const payload = await getAuthCaptcha();
+    if (payload.mode === "turnstile") turnstileSiteKey.value = payload.siteKey;
+  } catch {
+    // 两次都拿不到：不显示组件，提交时后端会明确报错
+  }
+});
+
 /** 当前类型是否需要用户输入标题（其余类型自动生成） */
 const needsTitleInput = computed(
-  () => ticketType.value === "timeline_submit" || ticketType.value === "block_create"
+  () =>
+    ticketType.value === "timeline_submit" ||
+    ticketType.value === "block_create" ||
+    ticketType.value === "general"
 );
 
 /** 标题占位文案 */
-const titlePlaceholder = computed(() =>
-  ticketType.value === "timeline_submit" ? "大事记标题" : "板块名称"
-);
+const titlePlaceholder = computed(() => {
+  switch (ticketType.value) {
+    case "timeline_submit":
+      return "大事记标题";
+    case "block_create":
+      return "板块名称";
+    case "general":
+      return "一句话概括（如：发帖页点发布没反应）";
+    default:
+      return "";
+  }
+});
 
 /** 内容占位文案 */
 const contentPlaceholder = computed(() => {
@@ -125,6 +175,8 @@ const contentPlaceholder = computed(() => {
       return "认证说明（你是谁、希望认证什么身份）";
     case "account_deletion":
       return "注销原因";
+    case "general":
+      return "详细描述：什么情况、怎么复现、你期望的结果是什么";
     default:
       return "";
   }
@@ -210,6 +262,17 @@ async function handleSubmit(): Promise<void> {
       finalTitle = "账号注销申请";
       break;
     }
+    case "general": {
+      if (!finalTitle) {
+        showToast("请填写标题", "error");
+        return;
+      }
+      const cat =
+        GENERAL_CATEGORIES.find((c) => c.value === generalCategory.value) ?? GENERAL_CATEGORIES[0];
+      finalTitle = `${cat.prefix}${finalTitle}`;
+      extraData = { ...(extraData ?? {}), category: cat.value };
+      break;
+    }
   }
 
   // 后端限制：title ≤100、content ≤2000
@@ -222,6 +285,12 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  // 服务端启用了 Turnstile → 必须先过人机校验
+  if (turnstileSiteKey.value && !turnstileToken.value) {
+    showToast("请先完成人机验证", "info");
+    return;
+  }
+
   submitting.value = true;
   try {
     await createTicket({
@@ -231,11 +300,13 @@ async function handleSubmit(): Promise<void> {
       targetType,
       targetId,
       extraData,
+      turnstileToken: turnstileToken.value || undefined,
     });
     showToast("工单提交成功", "success");
     router.replace({ name: "ticket-list" });
   } catch {
-    // client.ts 已自动 Toast
+    // client.ts 已自动 Toast；Turnstile token 一次性，失败要重新验证
+    turnstileEl.value?.reset();
   } finally {
     submitting.value = false;
   }
@@ -256,12 +327,39 @@ async function handleSubmit(): Promise<void> {
         <p class="mt-1 text-xs leading-relaxed text-ink-soft">{{ TYPE_META[ticketType].hint }}</p>
       </div>
 
-      <!-- 标题（仅 timeline_submit / block_create 需要用户输入） -->
+      <!-- general：分类选择 -->
+      <div v-if="ticketType === 'general'">
+        <label class="mb-1.5 block text-sm font-medium">工单分类</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button
+            v-for="c in GENERAL_CATEGORIES"
+            :key="c.value"
+            type="button"
+            class="rounded-xl border px-2 py-2 text-xs font-medium transition-colors"
+            :class="
+              generalCategory === c.value
+                ? 'border-primary bg-primary/5 text-primary'
+                : 'border-line text-ink-soft active:bg-page'
+            "
+            @click="generalCategory = c.value"
+          >
+            {{ c.label }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 标题（timeline_submit / block_create / general 需要用户输入） -->
       <div v-if="needsTitleInput">
         <label class="mb-1.5 block text-sm font-medium">
-          {{ ticketType === "timeline_submit" ? "大事记标题" : "板块名称" }}
+          {{
+            ticketType === "timeline_submit"
+              ? "大事记标题"
+              : ticketType === "block_create"
+                ? "板块名称"
+                : "标题"
+          }}
         </label>
-        <input v-model="title" class="input-base" :placeholder="titlePlaceholder" maxlength="100" />
+        <input v-model="title" class="input-base" :placeholder="titlePlaceholder" maxlength="90" />
       </div>
 
       <!-- timeline_submit：事件日期 -->
@@ -316,11 +414,17 @@ async function handleSubmit(): Promise<void> {
         <input v-model="attachmentUrl" class="input-base" placeholder="如证明材料链接" />
       </div>
 
+      <!-- 人机校验：Cloudflare Turnstile -->
+      <div v-if="turnstileSiteKey">
+        <label class="mb-1.5 block text-sm font-medium">人机验证</label>
+        <TurnstileBox ref="turnstileEl" :site-key="turnstileSiteKey" @update:token="turnstileToken = $event" />
+      </div>
+
       <!-- 提交 -->
       <button
         type="submit"
         class="btn-primary w-full disabled:opacity-50"
-        :disabled="submitting || !content.trim()"
+        :disabled="submitting || !content.trim() || (!!turnstileSiteKey && !turnstileToken)"
       >
         {{ submitting ? "提交中…" : "提交工单" }}
       </button>

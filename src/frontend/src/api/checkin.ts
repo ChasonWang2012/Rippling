@@ -27,7 +27,8 @@ export interface DailyFortune {
 /** 打卡状态 */
 export interface CheckinState {
   checkedIn: boolean;
-  fortune: DailyFortune;
+  /** 今日运势：打卡后才有，未打卡为 null */
+  fortune: DailyFortune | null;
   /** 连续打卡天数（未打卡时为「打卡后将是几天」） */
   streak: number;
   pointsAwarded: number;

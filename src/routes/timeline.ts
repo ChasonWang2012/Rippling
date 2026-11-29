@@ -33,6 +33,7 @@ import type { TimelineEventInfo } from "../db/timeline";
 import type { ArchiveEnv } from "../utils/archive";
 import { can } from "../utils/permission";
 import { checkRateLimit } from "../utils/rate-limit";
+import { checkImageCaptcha, CAPTCHA_INVALID } from "../utils/captcha-guard";
 import {
   PERM_SUBMIT_TIMELINE,
   PERM_REVIEW_TIMELINE,
@@ -402,6 +403,14 @@ timelineRoutes.post("/comment", requirePermission(PERM_COMMENT), async (c) => {
     return c.json(
       { success: false, error: { code: VALIDATION_ERROR.code, message: "请求体格式错误" } },
       VALIDATION_ERROR.statusCode as any
+    );
+  }
+
+  // 图形验证码：大事记评论同样要求
+  if (!(await checkImageCaptcha(c.env, body))) {
+    return c.json(
+      { success: false, error: { code: CAPTCHA_INVALID.code, message: CAPTCHA_INVALID.message } },
+      CAPTCHA_INVALID.statusCode as any
     );
   }
 

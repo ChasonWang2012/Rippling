@@ -341,18 +341,37 @@ async function onTogglePin(): Promise<void> {
 }
 
 /** 提交评论（或回复） */
-async function onSubmitComment(content: string, authorVisible: boolean): Promise<void> {
-  if (!requireLogin()) return;
+async function onSubmitComment(
+  payload: {
+    content: string;
+    authorVisible: boolean;
+    captchaToken: string;
+    captchaAnswer: string;
+  },
+  done: (ok: boolean) => void
+): Promise<void> {
+  if (!requireLogin()) {
+    done(false);
+    return;
+  }
   submittingComment.value = true;
   try {
     const parentId = replyTarget.value?.id ?? postId;
-    await createComment(parentId, content, authorVisible);
+    await createComment({
+      parentId,
+      content: payload.content,
+      authorVisible: payload.authorVisible,
+      captchaToken: payload.captchaToken,
+      captchaAnswer: payload.captchaAnswer,
+    });
     showToast("评论成功", "success");
     replyTarget.value = null;
     // 重新加载顶级评论（子回复由 CommentItem 懒加载管理）
     await loadComments();
+    done(true);
   } catch {
     // client.ts 已自动 Toast
+    done(false);
   } finally {
     submittingComment.value = false;
   }

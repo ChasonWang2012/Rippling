@@ -128,22 +128,47 @@ async function onToggleLike(): Promise<void> {
 }
 
 /** 提交评论（或回复） */
-async function onSubmitComment(content: string, authorVisible: boolean): Promise<void> {
-  if (!requireLogin()) return;
+async function onSubmitComment(
+  payload: {
+    content: string;
+    authorVisible: boolean;
+    captchaToken: string;
+    captchaAnswer: string;
+  },
+  done: (ok: boolean) => void
+): Promise<void> {
+  if (!requireLogin()) {
+    done(false);
+    return;
+  }
   submittingComment.value = true;
   try {
     if (replyTarget.value) {
       // 回复评论：父级是 post 行，走既有评论接口
-      await createComment(replyTarget.value.id, content, authorVisible);
+      await createComment({
+        parentId: replyTarget.value.id,
+        content: payload.content,
+        authorVisible: payload.authorVisible,
+        captchaToken: payload.captchaToken,
+        captchaAnswer: payload.captchaAnswer,
+      });
     } else {
       // 顶级评论：走大事记评论接口
-      await createTimelineComment(timelineId, content, authorVisible);
+      await createTimelineComment({
+        timelineId,
+        content: payload.content,
+        authorVisible: payload.authorVisible,
+        captchaToken: payload.captchaToken,
+        captchaAnswer: payload.captchaAnswer,
+      });
     }
     showToast("评论成功", "success");
     replyTarget.value = null;
     await loadComments();
+    done(true);
   } catch {
     // client.ts 已自动 Toast
+    done(false);
   } finally {
     submittingComment.value = false;
   }

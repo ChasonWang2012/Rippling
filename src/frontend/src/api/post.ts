@@ -25,6 +25,10 @@ export interface CreatePostInput {
   blockId?: string;
   /** visibility = selected 时的可见用户 ID 列表 */
   visibleUserIds?: string[];
+  /** 图形验证码 token（GET /api/captcha/image 取得） */
+  captchaToken: string;
+  /** 用户输入的验证码字母 */
+  captchaAnswer: string;
 }
 
 // ============================================================
@@ -77,14 +81,22 @@ export function getComments(
 }
 
 /** 创建评论，返回新评论 ID */
-export function createComment(
-  parentId: string,
-  content: string,
-  authorVisible = true
-): Promise<{ id: string }> {
+export interface CreateCommentInput {
+  parentId: string;
+  content: string;
+  authorVisible?: boolean;
+  /** 图形验证码 token */
+  captchaToken: string;
+  /** 用户输入的验证码字母 */
+  captchaAnswer: string;
+}
+
+export function createComment(input: CreateCommentInput): Promise<{ id: string }> {
   return apiPost<{ id: string }>("/api/post/comment", {
-    parentId,
-    content,
-    authorVisible,
+    parentId: input.parentId,
+    content: input.content,
+    authorVisible: input.authorVisible ?? true,
+    captchaToken: input.captchaToken,
+    captchaAnswer: input.captchaAnswer,
   });
 }

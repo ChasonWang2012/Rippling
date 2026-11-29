@@ -40,14 +40,22 @@ export function getTimelineComments(
 }
 
 /** 发表大事记评论，返回新评论 ID（子回复仍走 api/post.ts createComment） */
+export interface CreateTimelineCommentInput {
+  timelineId: string;
+  content: string;
+  authorVisible?: boolean;
+  captchaToken: string;
+  captchaAnswer: string;
+}
+
 export function createTimelineComment(
-  timelineId: string,
-  content: string,
-  authorVisible = true
+  input: CreateTimelineCommentInput
 ): Promise<{ id: string }> {
   return apiPost<{ id: string }>("/api/timeline/comment", {
-    timelineId,
-    content,
-    authorVisible,
+    timelineId: input.timelineId,
+    content: input.content,
+    authorVisible: input.authorVisible ?? true,
+    captchaToken: input.captchaToken,
+    captchaAnswer: input.captchaAnswer,
   });
 }

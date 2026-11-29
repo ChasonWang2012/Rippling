@@ -12,8 +12,10 @@ export interface CreateTicketInput {
   content: string;
   targetType?: string;
   targetId?: string;
-  /** 扩展数据（如 timeline_submit 的 eventDate） */
+  /** 扩展数据（如 timeline_submit 的 eventDate、general 的 category） */
   extraData?: Record<string, unknown>;
+  /** Cloudflare Turnstile token（服务端启用时必填） */
+  turnstileToken?: string;
 }
 
 /** 处理工单动作（与后端 HandleAction 严格对应） */
