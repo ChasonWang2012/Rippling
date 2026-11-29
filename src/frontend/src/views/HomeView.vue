@@ -348,8 +348,8 @@ function goCreatePost(): void {
           class="absolute inset-0"
           style="background: linear-gradient(135deg, var(--c-primary), var(--c-accent))"
         />
-        <!-- 压一层暗色：保证任何底图上白字都读得清 -->
-        <div class="absolute inset-0 bg-black/35" />
+        <!-- 压一层暗色：保证任何底图上白字都读得清（没文字时不动图） -->
+        <div v-if="ad.title || ad.subtitle || ad.badge" class="absolute inset-0 bg-black/35" />
         <div class="relative flex h-full flex-col justify-between p-2.5">
           <span
             v-if="ad.badge"
