@@ -58,7 +58,7 @@ defineExpose({ refresh });
 
 <template>
   <div v-if="!auth.isLoggedIn" class="text-[11px] text-ink-soft">登录后填写验证码</div>
-  <div v-else class="flex items-center gap-2">
+  <div v-else class="flex flex-wrap items-center gap-2">
     <input
       :value="modelValue"
       type="text"
@@ -68,18 +68,24 @@ defineExpose({ refresh });
       spellcheck="false"
       maxlength="5"
       placeholder="验证码"
-      class="input-base h-10 w-24 text-center font-mono text-sm uppercase tracking-widest"
+      class="input-base h-11 w-20 text-center font-mono text-base uppercase tracking-widest"
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value.toUpperCase())"
     />
 
+    <!-- 图片按原图比例 180×64 显示（2.8125:1），不裁切，字母才看得全 -->
     <button
       type="button"
-      class="h-10 w-[84px] shrink-0 overflow-hidden rounded-lg border border-line bg-page"
+      class="h-11 w-[124px] shrink-0 overflow-hidden rounded-lg border border-line bg-page"
       :disabled="loading"
       title="点击换一张"
       @click="refresh"
     >
-      <img v-if="image" :src="image" alt="图形验证码" class="h-full w-full object-cover" />
+      <img
+        v-if="image"
+        :src="image"
+        alt="图形验证码"
+        class="h-full w-full object-contain select-none"
+      />
       <span v-else class="text-[10px] text-ink-soft">
         {{ loading ? "加载中…" : failed ? "加载失败" : "点击获取" }}
       </span>

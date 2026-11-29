@@ -324,12 +324,12 @@ function goCreatePost(): void {
 
 <template>
   <div class="px-3 pb-24 pt-3">
-    <!-- 顶部：左上 2:1 横幅广告 + 右上每日打卡（两者等高） -->
-    <div class="mb-2 flex items-stretch gap-2">
+    <!-- 顶部：左上 2:1 横幅广告 + 右上 1:1 打卡框，整排 3:1 占满一行 -->
+    <div class="mb-2 flex gap-2" :style="ad.enabled ? 'aspect-ratio: 3 / 1' : undefined">
       <!-- 广告位：有图用图，没图用主题渐变；点「招租」直接去发工单 -->
       <div
         v-if="ad.enabled"
-        class="relative h-24 flex-1 cursor-pointer overflow-hidden rounded-xl border border-line"
+        class="relative min-w-0 flex-[2] cursor-pointer overflow-hidden rounded-xl border border-line"
         role="button"
         tabindex="0"
         @click="onAdClick"
@@ -370,12 +370,12 @@ function goCreatePost(): void {
       <!-- 每日一签：与广告等高的小框 -->
       <button
         type="button"
-        class="flex shrink-0 flex-col items-center justify-between rounded-xl border border-line bg-surface px-1 py-1.5 text-center"
-        :class="ad.enabled ? 'w-[5rem]' : 'flex-1'"
+        class="flex min-w-0 flex-col items-center justify-between rounded-xl border border-line bg-surface px-1 py-1.5 text-center"
+        :class="ad.enabled ? 'flex-1' : 'aspect-square w-[6rem] shrink-0'"
         @click="openCheckin"
       >
-        <span class="text-[9px] leading-none text-ink-soft">每日一签</span>
-        <span class="text-lg font-bold leading-none" :style="{ color: fortuneColor }">
+        <span class="text-[10px] leading-none text-ink-soft">每日一签</span>
+        <span class="text-xl font-bold leading-none" :style="{ color: fortuneColor }">
           {{ checkin?.fortune ? checkin.fortune.levelName : "？" }}
         </span>
         <span
