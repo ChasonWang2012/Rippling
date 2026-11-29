@@ -24,7 +24,7 @@ import { DEFAULT_USER_PERMISSIONS } from "../../shared/permissions";
 import { getSiteConfig } from "../../db";
 import siteConfig from "../../config/site.config.json";
 import { generateCaptchaImage, signCaptcha, verifyCaptcha } from "../../utils/captcha";
-import { isTurnstileConfigured, verifyTurnstileToken } from "../../utils/turnstile";
+import { isTurnstileConfigured, verifyTurnstileTokenDetailed } from "../../utils/turnstile";
 import {
   consumeEmailCode,
   isValidEmail,
@@ -299,21 +299,32 @@ export async function handleAuthRequest(
 
   // ----------------------------------------------------------
   //  人机校验统一入口：两种模式共用一套判定逻辑
+  //    返回失败原因，便于前端提示与线上排查
   // ----------------------------------------------------------
   const verifyHumanProof = async (
     body: Record<string, unknown> | null,
     ip: string
-  ): Promise<boolean> => {
+  ): Promise<{ ok: boolean; detail?: string }> => {
     if (isTurnstileConfigured(env)) {
-      return verifyTurnstileToken(env, (body?.turnstileToken as string) ?? "", ip);
+      const result = await verifyTurnstileTokenDetailed(
+        env,
+        (body?.turnstileToken as string) ?? "",
+        ip
+      );
+      if (result.ok) return { ok: true };
+      const codes = result.codes?.length ? `: ${result.codes.join(",")}` : "";
+      const status = result.status ? ` HTTP ${result.status}` : "";
+      return { ok: false, detail: `${result.reason ?? "UNKNOWN"}${status}${codes}` };
     }
+
     const secret = env.ENCRYPTION_KEY;
-    if (!secret) return false;
-    return verifyCaptcha(
+    if (!secret) return { ok: false, detail: "NO_ENCRYPTION_KEY" };
+    const ok = await verifyCaptcha(
       (body?.captchaToken as string) ?? "",
       (body?.captchaAnswer as string) ?? "",
       secret
     );
+    return ok ? { ok: true } : { ok: false, detail: "IMAGE_CAPTCHA_INVALID" };
   };
 
   // ----------------------------------------------------------
@@ -327,15 +338,17 @@ export async function handleAuthRequest(
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
 
     // 1. 人机校验（已配 Turnstile 走 Turnstile，否则走自建图形码）
-    const captchaOk = await verifyHumanProof(body, ip);
-    if (!captchaOk) {
+    const proof = await verifyHumanProof(body, ip);
+    if (!proof.ok) {
       return jsonResponse(400, {
         success: false,
         error: {
           code: "CAPTCHA_INVALID",
           message: isTurnstileConfigured(env)
-            ? "人机校验未通过，请重新勾选"
+            ? "人机校验未通过，请重新勾选后再试"
             : "图形验证码不正确或已过期，请重新输入",
+          // 技术细节仅用于排查，前端不展示
+          detail: proof.detail,
         },
       });
     }
@@ -410,12 +423,21 @@ export async function handleAuthRequest(
         .prepare("DELETE FROM email_verification WHERE email = ?")
         .bind(email)
         .run();
+
+      // 区分「收件地址被服务商拒绝」和「服务本身异常」，给出可操作的提示
+      const detail = err instanceof Error ? err.message : "";
+      let message = "验证码邮件发送失败，请稍后重试或联系站长";
+      if (detail.includes("422")) {
+        message = "这个邮箱地址不被邮件服务接受（可能是临时邮箱或无效域名），请换一个常用邮箱";
+      } else if (detail.includes("401") || detail.includes("403")) {
+        message = "邮件服务鉴权异常，请联系站长处理";
+      } else if (detail.includes("429")) {
+        message = "邮件发送过于频繁，请过一会儿再试";
+      }
+
       return jsonResponse(502, {
         success: false,
-        error: {
-          code: "MAIL_SEND_FAILED",
-          message: "验证码邮件发送失败，请稍后重试或联系站长",
-        },
+        error: { code: "MAIL_SEND_FAILED", message },
       });
     }
 

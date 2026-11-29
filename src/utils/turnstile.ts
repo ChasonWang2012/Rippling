@@ -28,6 +28,21 @@ export function isTurnstileConfigured(env: TurnstileEnv): boolean {
   return Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
 }
 
+export interface TurnstileCheck {
+  ok: boolean;
+  /** 失败分类，便于排查 */
+  reason?:
+    | "NOT_CONFIGURED"
+    | "MISSING_TOKEN"
+    | "NETWORK_ERROR"
+    | "HTTP_ERROR"
+    | "REJECTED";
+  /** Cloudflare 返回的 error-codes */
+  codes?: string[];
+  /** HTTP 状态（HTTP_ERROR 时） */
+  status?: number;
+}
+
 /**
  * 校验前端拿到的 Turnstile token
  *
@@ -39,13 +54,26 @@ export async function verifyTurnstileToken(
   token: string,
   remoteIp?: string
 ): Promise<boolean> {
-  if (!isTurnstileConfigured(env)) return false;
-  if (!token || token.length > 4096) return false;
+  const result = await verifyTurnstileTokenDetailed(env, token, remoteIp);
+  return result.ok;
+}
+
+/** 带失败原因版本的校验（用于定位问题） */
+export async function verifyTurnstileTokenDetailed(
+  env: TurnstileEnv,
+  token: string,
+  remoteIp?: string
+): Promise<TurnstileCheck> {
+  if (!isTurnstileConfigured(env)) return { ok: false, reason: "NOT_CONFIGURED" };
+  if (!token || token.length > 4096) return { ok: false, reason: "MISSING_TOKEN" };
 
   const form = new URLSearchParams();
   form.set("secret", env.TURNSTILE_SECRET_KEY as string);
   form.set("response", token);
-  if (remoteIp && remoteIp !== "unknown") form.set("remoteip", remoteIp);
+  // 不传 remoteip：Turnstile 会对它做一致性校验，一旦 Worker 侧看到的
+  // 访客 IP 与签发 token 时的 IP 不一致（代理 / 双栈出口），就会直接判失败。
+  // 省略该参数不影响安全性（token 本身一次性且与 widget 绑定）。
+  void remoteIp;
 
   try {
     const response = await fetch(SITEVERIFY_ENDPOINT, {
@@ -56,7 +84,7 @@ export async function verifyTurnstileToken(
 
     if (!response.ok) {
       console.error("[Turnstile] siteverify HTTP", response.status);
-      return false;
+      return { ok: false, reason: "HTTP_ERROR", status: response.status };
     }
 
     const result = (await response.json()) as {
@@ -65,13 +93,14 @@ export async function verifyTurnstileToken(
     };
 
     if (result.success !== true) {
-      console.warn("[Turnstile] 校验未通过:", result["error-codes"] ?? []);
-      return false;
+      const codes = result["error-codes"] ?? [];
+      console.warn("[Turnstile] 校验未通过:", codes);
+      return { ok: false, reason: "REJECTED", codes };
     }
 
-    return true;
+    return { ok: true };
   } catch (error) {
     console.error("[Turnstile] 校验请求异常:", error);
-    return false;
+    return { ok: false, reason: "NETWORK_ERROR" };
   }
 }
