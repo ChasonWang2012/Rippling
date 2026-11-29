@@ -105,37 +105,48 @@ export interface SignUpInput {
   answer2?: string;
 }
 
-/** 图形验证码（图片为 data URL，token 含签名答案） */
-export interface CaptchaPayload {
-  token: string;
-  image: string;
-}
+/** 人机校验方式：自建图形码 或 Cloudflare Turnstile */
+export type CaptchaPayload =
+  | { mode: "image"; token: string; image: string }
+  | { mode: "turnstile"; siteKey: string };
 
-/** 获取一张图形验证码（每次调用都是新图） */
+/** 获取人机校验配置（图片模式每次调用都是新图） */
 export async function getCaptcha(): Promise<CaptchaPayload> {
   const payload = await requestRaw<{ success?: boolean; data?: CaptchaPayload }>(
     "/api/auth/captcha",
     "GET"
   );
-  if (!payload?.data?.token || !payload.data.image) {
+  const data = payload?.data;
+  if (!data) {
     throw new ApiError("CAPTCHA_UNAVAILABLE", "验证码加载失败，请刷新重试");
   }
-  return payload.data;
+  if (data.mode === "image" && (!data.token || !data.image)) {
+    throw new ApiError("CAPTCHA_UNAVAILABLE", "验证码加载失败，请刷新重试");
+  }
+  if (data.mode === "turnstile" && !data.siteKey) {
+    throw new ApiError("CAPTCHA_UNAVAILABLE", "人机校验配置异常，请联系站长");
+  }
+  return data;
 }
 
 /**
- * 发送邮箱验证码（必须先通过图形验证码）
+ * 发送邮箱验证码（必须先通过人机校验）
+ *
+ * 图片模式传 captchaToken + captchaAnswer；
+ * Turnstile 模式传 turnstileToken（由官方组件回调给出）。
  */
 export async function sendEmailCode(input: {
   email: string;
-  captchaToken: string;
-  captchaAnswer: string;
+  captchaToken?: string;
+  captchaAnswer?: string;
+  turnstileToken?: string;
 }): Promise<void> {
   await requestRaw("/api/auth/email-code/send", "POST", {
     body: {
       email: input.email,
       captchaToken: input.captchaToken,
       captchaAnswer: input.captchaAnswer,
+      turnstileToken: input.turnstileToken,
     },
   });
 }

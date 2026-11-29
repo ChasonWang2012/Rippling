@@ -5,7 +5,7 @@
   注册成功后 Better Auth 自动登录，刷新会话跳回来源页。
 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   getCaptcha,
@@ -33,23 +33,108 @@ const submitting = ref(false);
 /** 绑定的真实邮箱 + 验证码 */
 const bindEmail = ref("");
 const emailCode = ref("");
-/** 图形验证码 */
+/** 人机校验：image = 自建图形码；turnstile = Cloudflare 官方组件 */
+const captchaMode = ref<"image" | "turnstile">("image");
 const captchaImage = ref("");
 const captchaToken = ref("");
 const captchaAnswer = ref("");
+const turnstileSiteKey = ref("");
+const turnstileToken = ref("");
+const turnstileBox = ref<HTMLElement | null>(null);
+let turnstileWidgetId: string | undefined;
 const sendingCode = ref(false);
 const cooldown = ref(0);
 let cooldownTimer: ReturnType<typeof setInterval> | undefined;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** 拉一张新的图形验证码 */
+/** 懒加载 Turnstile 脚本（只在服务端启用 Turnstile 时才请求） */
+function loadTurnstileScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const w = window as unknown as { turnstile?: { render: unknown } };
+    if (w.turnstile) return resolve();
+
+    const existing = document.querySelector<HTMLScriptElement>("script[data-turnstile]");
+    if (existing) {
+      existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("TURNSTILE_LOAD_FAILED")));
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.dataset.turnstile = "1";
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("TURNSTILE_LOAD_FAILED"));
+    document.head.appendChild(script);
+  });
+}
+
+/** 渲染 Turnstile 组件（每次重置都会重新渲染，token 一次性） */
+async function renderTurnstile(): Promise<void> {
+  if (!turnstileBox.value || !turnstileSiteKey.value) return;
+
+  try {
+    await loadTurnstileScript();
+  } catch {
+    showToast("人机校验组件加载失败，请检查网络后刷新页面", "error");
+    return;
+  }
+
+  const ts = (window as unknown as {
+    turnstile?: {
+      render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+      remove: (id: string) => void;
+    };
+  }).turnstile;
+  if (!ts) return;
+
+  if (turnstileWidgetId) {
+    try {
+      ts.remove(turnstileWidgetId);
+    } catch {
+      // 组件已卸载时忽略
+    }
+    turnstileWidgetId = undefined;
+  }
+
+  turnstileBox.value.innerHTML = "";
+  turnstileToken.value = "";
+  turnstileWidgetId = ts.render(turnstileBox.value, {
+    sitekey: turnstileSiteKey.value,
+    theme: "auto",
+    callback: (token: string) => {
+      turnstileToken.value = token;
+    },
+    "expired-callback": () => {
+      turnstileToken.value = "";
+    },
+    "error-callback": () => {
+      turnstileToken.value = "";
+    },
+  });
+}
+
+/** 拉取人机校验配置（图片模式每次都是新图；Turnstile 模式渲染组件） */
 async function loadCaptcha(): Promise<void> {
   captchaAnswer.value = "";
+  turnstileToken.value = "";
   try {
     const data = await getCaptcha();
-    captchaToken.value = data.token;
-    captchaImage.value = data.image;
+    captchaMode.value = data.mode;
+
+    if (data.mode === "image") {
+      captchaToken.value = data.token;
+      captchaImage.value = data.image;
+    } else {
+      captchaImage.value = "";
+      captchaToken.value = "";
+      turnstileSiteKey.value = data.siteKey;
+      await nextTick();
+      await renderTurnstile();
+    }
   } catch {
     captchaImage.value = "";
   }
@@ -64,14 +149,16 @@ function startCooldown(seconds: number): void {
   }, 1000);
 }
 
-/** 发送邮箱验证码：必须先填对图形验证码 */
+/** 发送邮箱验证码：必须先通过人机校验 */
 async function handleSendCode(): Promise<void> {
   if (sendingCode.value || cooldown.value > 0) return;
 
   if (!EMAIL_RE.test(bindEmail.value.trim())) {
     return showToast("请填写正确的邮箱", "error");
   }
-  if (!captchaAnswer.value.trim()) {
+  if (captchaMode.value === "turnstile") {
+    if (!turnstileToken.value) return showToast("请先完成人机校验", "error");
+  } else if (!captchaAnswer.value.trim()) {
     return showToast("请先填写图形验证码", "error");
   }
 
@@ -79,8 +166,11 @@ async function handleSendCode(): Promise<void> {
   try {
     await sendEmailCode({
       email: bindEmail.value.trim(),
-      captchaToken: captchaToken.value,
-      captchaAnswer: captchaAnswer.value.trim(),
+      captchaToken: captchaMode.value === "image" ? captchaToken.value : undefined,
+      captchaAnswer:
+        captchaMode.value === "image" ? captchaAnswer.value.trim() : undefined,
+      turnstileToken:
+        captchaMode.value === "turnstile" ? turnstileToken.value : undefined,
     });
     showToast("验证码已发送，请查收邮件（没收到先看垃圾箱）", "success");
     startCooldown(60);
@@ -88,7 +178,7 @@ async function handleSendCode(): Promise<void> {
     showToast(err instanceof Error ? err.message : "验证码发送失败", "error");
   } finally {
     sendingCode.value = false;
-    // 每发一次换一张图，避免同一张图被复用
+    // 一次性凭证：发完就重置，避免被复用
     await loadCaptcha();
   }
 }
@@ -267,7 +357,8 @@ async function handleSubmit(): Promise<void> {
           </button>
         </div>
 
-        <div class="flex items-end gap-2">
+        <!-- 人机校验：自建图形码 -->
+        <div v-if="captchaMode === 'image'" class="flex items-end gap-2">
           <div class="flex-1">
             <label class="mb-1 block text-xs text-ink-soft">图形验证码（发送前填写）</label>
             <input
@@ -287,6 +378,12 @@ async function handleSubmit(): Promise<void> {
             class="h-16 w-auto cursor-pointer rounded-lg border border-line"
             @click="loadCaptcha"
           />
+        </div>
+
+        <!-- 人机校验：Cloudflare Turnstile（服务端配置后自动切换） -->
+        <div v-else>
+          <label class="mb-1 block text-xs text-ink-soft">人机校验（发送前完成）</label>
+          <div ref="turnstileBox" class="min-h-[65px]"></div>
         </div>
       </div>
 

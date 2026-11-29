@@ -27,7 +27,9 @@
   // 非敏感环境变量；密钥类（ENCRYPTION_KEY / B2_*）用 wrangler secret put 写入
   "vars": {
     "DATABASE_ID": "bb1035de-6a98-41c8-87f1-155642c1e02a",
-    "TRUSTED_ORIGINS": "https://lhlt.chasonwang.win,https://lianhua.chasonwang.win"
+    "TRUSTED_ORIGINS": "https://lhlt.chasonwang.win,https://lianhua.chasonwang.win",
+    // 发件地址：Resend 已验证域名 mail.chasonwang.win
+    "MAIL_FROM": "莲花中学 <noreply@mail.chasonwang.win>"
   },
 
   // workers.dev 兜底地址（国内多不可达，仅调试用）

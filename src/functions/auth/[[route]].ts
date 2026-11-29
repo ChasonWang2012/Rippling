@@ -24,6 +24,7 @@ import { DEFAULT_USER_PERMISSIONS } from "../../shared/permissions";
 import { getSiteConfig } from "../../db";
 import siteConfig from "../../config/site.config.json";
 import { generateCaptchaImage, signCaptcha, verifyCaptcha } from "../../utils/captcha";
+import { isTurnstileConfigured, verifyTurnstileToken } from "../../utils/turnstile";
 import {
   consumeEmailCode,
   isValidEmail,
@@ -261,9 +262,18 @@ export async function handleAuthRequest(
   }
 
   // ----------------------------------------------------------
-  //  图形验证码：PNG 图片 + 签名 token（答案在 token 里，不落库）
+  //  人机校验方式：配置了 Turnstile 就用 Turnstile，否则用自建图形码
+  //    自建：PNG 图片 + 签名 token（答案在 token 里，不落库）
+  //    Turnstile：只返回 siteKey，由前端渲染官方组件
   // ----------------------------------------------------------
   if (request.method === "GET" && path.endsWith("/captcha")) {
+    if (isTurnstileConfigured(env)) {
+      return jsonResponse(200, {
+        success: true,
+        data: { mode: "turnstile", siteKey: env.TURNSTILE_SITE_KEY },
+      });
+    }
+
     const secret = env.ENCRYPTION_KEY;
     if (!secret) {
       return jsonResponse(500, {
@@ -283,9 +293,28 @@ export async function handleAuthRequest(
 
     return jsonResponse(200, {
       success: true,
-      data: { token, image: `data:image/png;base64,${btoa(binary)}` },
+      data: { mode: "image", token, image: `data:image/png;base64,${btoa(binary)}` },
     });
   }
+
+  // ----------------------------------------------------------
+  //  人机校验统一入口：两种模式共用一套判定逻辑
+  // ----------------------------------------------------------
+  const verifyHumanProof = async (
+    body: Record<string, unknown> | null,
+    ip: string
+  ): Promise<boolean> => {
+    if (isTurnstileConfigured(env)) {
+      return verifyTurnstileToken(env, (body?.turnstileToken as string) ?? "", ip);
+    }
+    const secret = env.ENCRYPTION_KEY;
+    if (!secret) return false;
+    return verifyCaptcha(
+      (body?.captchaToken as string) ?? "",
+      (body?.captchaAnswer as string) ?? "",
+      secret
+    );
+  };
 
   // ----------------------------------------------------------
   //  邮箱验证码：发送（必须先过图形验证码）
@@ -295,26 +324,18 @@ export async function handleAuthRequest(
       | Record<string, unknown>
       | null;
 
-    const secret = env.ENCRYPTION_KEY;
-    if (!secret) {
-      return jsonResponse(500, {
-        success: false,
-        error: { code: "CAPTCHA_NOT_CONFIGURED", message: "服务端未配置验证密钥" },
-      });
-    }
+    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
 
-    // 1. 图形验证码
-    const captchaOk = await verifyCaptcha(
-      (body?.captchaToken as string) ?? "",
-      (body?.captchaAnswer as string) ?? "",
-      secret
-    );
+    // 1. 人机校验（已配 Turnstile 走 Turnstile，否则走自建图形码）
+    const captchaOk = await verifyHumanProof(body, ip);
     if (!captchaOk) {
       return jsonResponse(400, {
         success: false,
         error: {
           code: "CAPTCHA_INVALID",
-          message: "图形验证码不正确或已过期，请重新输入",
+          message: isTurnstileConfigured(env)
+            ? "人机校验未通过，请重新勾选"
+            : "图形验证码不正确或已过期，请重新输入",
         },
       });
     }
@@ -352,7 +373,6 @@ export async function handleAuthRequest(
     }
 
     // 5. 限流 + 入库
-    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
     const issued = await issueEmailCode(env.DB, email, ip);
     if (!issued.ok) {
       if (issued.reason === "COOLDOWN") {

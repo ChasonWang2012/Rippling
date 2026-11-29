@@ -29,6 +29,10 @@ export interface CloudflareEnv {
   RESEND_API_KEY?: string;
   /** 发件地址，如 "莲花中学 <noreply@chasonwang.win>" */
   MAIL_FROM?: string;
+  /** Turnstile 公开 site key（配了就启用 Turnstile，替代自建图形码） */
+  TURNSTILE_SITE_KEY?: string;
+  /** Turnstile 私密 secret key（必须用 wrangler secret put 写入） */
+  TURNSTILE_SECRET_KEY?: string;
   [key: string]: unknown;
 }
 
