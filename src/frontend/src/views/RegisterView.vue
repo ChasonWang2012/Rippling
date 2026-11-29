@@ -5,10 +5,12 @@
   注册成功后 Better Auth 自动登录，刷新会话跳回来源页。
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
+  getCaptcha,
   getRegisterQuestions,
+  sendEmailCode,
   signUp,
   type RegisterQuestionItem,
   type SignUpInput,
@@ -28,6 +30,69 @@ const password = ref("");
 const confirmPassword = ref("");
 const submitting = ref(false);
 
+/** 绑定的真实邮箱 + 验证码 */
+const bindEmail = ref("");
+const emailCode = ref("");
+/** 图形验证码 */
+const captchaImage = ref("");
+const captchaToken = ref("");
+const captchaAnswer = ref("");
+const sendingCode = ref(false);
+const cooldown = ref(0);
+let cooldownTimer: ReturnType<typeof setInterval> | undefined;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** 拉一张新的图形验证码 */
+async function loadCaptcha(): Promise<void> {
+  captchaAnswer.value = "";
+  try {
+    const data = await getCaptcha();
+    captchaToken.value = data.token;
+    captchaImage.value = data.image;
+  } catch {
+    captchaImage.value = "";
+  }
+}
+
+function startCooldown(seconds: number): void {
+  cooldown.value = seconds;
+  if (cooldownTimer) clearInterval(cooldownTimer);
+  cooldownTimer = setInterval(() => {
+    cooldown.value -= 1;
+    if (cooldown.value <= 0 && cooldownTimer) clearInterval(cooldownTimer);
+  }, 1000);
+}
+
+/** 发送邮箱验证码：必须先填对图形验证码 */
+async function handleSendCode(): Promise<void> {
+  if (sendingCode.value || cooldown.value > 0) return;
+
+  if (!EMAIL_RE.test(bindEmail.value.trim())) {
+    return showToast("请填写正确的邮箱", "error");
+  }
+  if (!captchaAnswer.value.trim()) {
+    return showToast("请先填写图形验证码", "error");
+  }
+
+  sendingCode.value = true;
+  try {
+    await sendEmailCode({
+      email: bindEmail.value.trim(),
+      captchaToken: captchaToken.value,
+      captchaAnswer: captchaAnswer.value.trim(),
+    });
+    showToast("验证码已发送，请查收邮件（没收到先看垃圾箱）", "success");
+    startCooldown(60);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "验证码发送失败", "error");
+  } finally {
+    sendingCode.value = false;
+    // 每发一次换一张图，避免同一张图被复用
+    await loadCaptcha();
+  }
+}
+
 /** 注册验证问题（随机 2 道；未配置 / 获取失败时为空数组，不显示问题区） */
 const questions = ref<RegisterQuestionItem[]>([]);
 /** 两道题的答案输入 */
@@ -36,12 +101,17 @@ const answers = ref(["", ""]);
 const needQuestions = computed(() => questions.value.length >= 2);
 
 onMounted(async () => {
+  await loadCaptcha();
   try {
     questions.value = await getRegisterQuestions();
   } catch {
     // 获取失败不阻塞注册：不展示问题区
     questions.value = [];
   }
+});
+
+onBeforeUnmount(() => {
+  if (cooldownTimer) clearInterval(cooldownTimer);
 });
 
 /** 学号格式提示（来自站点配置） */
@@ -68,6 +138,8 @@ async function handleSubmit(): Promise<void> {
   }
   if (password.value.length < 8) return showToast("密码至少 8 位", "error");
   if (password.value !== confirmPassword.value) return showToast("两次密码不一致", "error");
+  if (!EMAIL_RE.test(bindEmail.value.trim())) return showToast("请填写正确的邮箱", "error");
+  if (!/^\d{6}$/.test(emailCode.value.trim())) return showToast("请填写邮箱收到的 6 位验证码", "error");
 
   // 后端配置了验证问题时，两道答案必填
   if (needQuestions.value) {
@@ -80,6 +152,8 @@ async function handleSubmit(): Promise<void> {
     name: username.value.trim(),
     email: studentId.value.trim(),
     password: password.value,
+    bindEmail: bindEmail.value.trim(),
+    emailCode: emailCode.value.trim(),
   };
 
   // 携带验证问题下标与答案（index 为题目在原数组中的下标）
@@ -159,6 +233,61 @@ async function handleSubmit(): Promise<void> {
           class="input-base"
           placeholder="再次输入密码"
         />
+      </div>
+
+      <!-- 邮箱绑定（必填）：先过图形验证码，再收 6 位邮箱验证码 -->
+      <div class="space-y-3 rounded-xl border border-line bg-surface p-3">
+        <p class="text-sm font-semibold text-ink">邮箱（必填）</p>
+
+        <input
+          v-model="bindEmail"
+          type="email"
+          autocomplete="email"
+          class="input-base"
+          placeholder="常用邮箱，用于找回账号"
+        />
+
+        <div class="flex gap-2">
+          <input
+            v-model="emailCode"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            autocomplete="one-time-code"
+            class="input-base flex-1"
+            placeholder="6 位邮箱验证码"
+          />
+          <button
+            type="button"
+            class="btn-secondary shrink-0 px-3"
+            :disabled="sendingCode || cooldown > 0"
+            @click="handleSendCode"
+          >
+            {{ cooldown > 0 ? `${cooldown}s` : sendingCode ? "发送中…" : "发送验证码" }}
+          </button>
+        </div>
+
+        <div class="flex items-end gap-2">
+          <div class="flex-1">
+            <label class="mb-1 block text-xs text-ink-soft">图形验证码（发送前填写）</label>
+            <input
+              v-model="captchaAnswer"
+              type="text"
+              maxlength="5"
+              autocapitalize="characters"
+              class="input-base uppercase"
+              placeholder="图片里的 5 个字母"
+            />
+          </div>
+          <img
+            v-if="captchaImage"
+            :src="captchaImage"
+            alt="图形验证码，点击换一张"
+            title="点击换一张"
+            class="h-16 w-auto cursor-pointer rounded-lg border border-line"
+            @click="loadCaptcha"
+          />
+        </div>
       </div>
 
       <!-- 验证问题（后端配置了 >= 2 道题时显示，答案必填） -->

@@ -20,7 +20,7 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "学号或密码不对",
   INVALID_CREDENTIALS: "学号或密码不对",
   USER_NOT_FOUND: "这个学号还没注册过",
-  USER_ALREADY_EXISTS: "这个学号已经注册过了，直接登录就行",
+  USER_ALREADY_EXISTS: "这个学号已经注册过了，直接登录就行",
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "这个学号已经注册过了，直接登录就行",
   INVALID_EMAIL: "学号格式不对",
   PASSWORD_TOO_SHORT: "密码太短（至少 8 位）",
@@ -93,12 +93,51 @@ export interface SignUpInput {
   /** 学号（作为登录邮箱） */
   email: string;
   password: string;
+  /** 绑定的真实邮箱（必填，需先通过邮箱验证码） */
+  bindEmail: string;
+  /** 邮箱验证码（6 位数字） */
+  emailCode: string;
   /** 验证问题下标（原数组下标，由 register-questions 返回） */
   questionIndex1?: number;
   questionIndex2?: number;
   /** 验证问题答案 */
   answer1?: string;
   answer2?: string;
+}
+
+/** 图形验证码（图片为 data URL，token 含签名答案） */
+export interface CaptchaPayload {
+  token: string;
+  image: string;
+}
+
+/** 获取一张图形验证码（每次调用都是新图） */
+export async function getCaptcha(): Promise<CaptchaPayload> {
+  const payload = await requestRaw<{ success?: boolean; data?: CaptchaPayload }>(
+    "/api/auth/captcha",
+    "GET"
+  );
+  if (!payload?.data?.token || !payload.data.image) {
+    throw new ApiError("CAPTCHA_UNAVAILABLE", "验证码加载失败，请刷新重试");
+  }
+  return payload.data;
+}
+
+/**
+ * 发送邮箱验证码（必须先通过图形验证码）
+ */
+export async function sendEmailCode(input: {
+  email: string;
+  captchaToken: string;
+  captchaAnswer: string;
+}): Promise<void> {
+  await requestRaw("/api/auth/email-code/send", "POST", {
+    body: {
+      email: input.email,
+      captchaToken: input.captchaToken,
+      captchaAnswer: input.captchaAnswer,
+    },
+  });
 }
 
 /** 注册验证问题项 */
@@ -146,6 +185,9 @@ export async function signUp(input: SignUpInput): Promise<SessionInfo> {
         name: input.name,
         email: toStudentEmail(input.email),
         password: input.password,
+        // 邮箱绑定：后端会校验 emailCode 并把真实邮箱写进 user_email
+        bindEmail: input.bindEmail,
+        emailCode: input.emailCode,
         // 验证问题字段为可选，未配置时后端不校验
         questionIndex1: input.questionIndex1,
         questionIndex2: input.questionIndex2,

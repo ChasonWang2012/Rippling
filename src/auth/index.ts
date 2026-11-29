@@ -25,6 +25,10 @@ export interface CloudflareEnv {
   B2_SECRET_ACCESS_KEY?: string;
   /** S3 端点，如 https://s3.us-west-000.backblazeb2.com */
   B2_ENDPOINT?: string;
+  /** Resend 邮件服务密钥（注册邮箱验证码） */
+  RESEND_API_KEY?: string;
+  /** 发件地址，如 "莲花中学 <noreply@chasonwang.win>" */
+  MAIL_FROM?: string;
   [key: string]: unknown;
 }
 

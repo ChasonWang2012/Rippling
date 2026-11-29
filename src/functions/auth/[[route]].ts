@@ -23,6 +23,29 @@ import { nowISO } from "../../utils/time";
 import { DEFAULT_USER_PERMISSIONS } from "../../shared/permissions";
 import { getSiteConfig } from "../../db";
 import siteConfig from "../../config/site.config.json";
+import { generateCaptchaImage, signCaptcha, verifyCaptcha } from "../../utils/captcha";
+import {
+  consumeEmailCode,
+  isValidEmail,
+  issueEmailCode,
+  normalizeEmail,
+} from "../../utils/email-code";
+import { isMailConfigured, sendVerificationCode } from "../../utils/mail";
+
+// ============================================================
+//  统一 JSON 响应
+// ============================================================
+
+function jsonResponse(
+  status: number,
+  payload: unknown,
+  extraHeaders: Record<string, string> = {}
+): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
+}
 
 // ============================================================
 //  注册自动创建 / 加入年级板块与班级板块
@@ -238,6 +261,148 @@ export async function handleAuthRequest(
   }
 
   // ----------------------------------------------------------
+  //  图形验证码：PNG 图片 + 签名 token（答案在 token 里，不落库）
+  // ----------------------------------------------------------
+  if (request.method === "GET" && path.endsWith("/captcha")) {
+    const secret = env.ENCRYPTION_KEY;
+    if (!secret) {
+      return jsonResponse(500, {
+        success: false,
+        error: {
+          code: "CAPTCHA_NOT_CONFIGURED",
+          message: "服务端缺少 ENCRYPTION_KEY，图形验证码不可用",
+        },
+      });
+    }
+
+    const { code, png } = await generateCaptchaImage();
+    const token = await signCaptcha(code, secret);
+
+    let binary = "";
+    for (let i = 0; i < png.length; i++) binary += String.fromCharCode(png[i]);
+
+    return jsonResponse(200, {
+      success: true,
+      data: { token, image: `data:image/png;base64,${btoa(binary)}` },
+    });
+  }
+
+  // ----------------------------------------------------------
+  //  邮箱验证码：发送（必须先过图形验证码）
+  // ----------------------------------------------------------
+  if (request.method === "POST" && path.endsWith("/email-code/send")) {
+    const body = (await request.clone().json().catch(() => null)) as
+      | Record<string, unknown>
+      | null;
+
+    const secret = env.ENCRYPTION_KEY;
+    if (!secret) {
+      return jsonResponse(500, {
+        success: false,
+        error: { code: "CAPTCHA_NOT_CONFIGURED", message: "服务端未配置验证密钥" },
+      });
+    }
+
+    // 1. 图形验证码
+    const captchaOk = await verifyCaptcha(
+      (body?.captchaToken as string) ?? "",
+      (body?.captchaAnswer as string) ?? "",
+      secret
+    );
+    if (!captchaOk) {
+      return jsonResponse(400, {
+        success: false,
+        error: {
+          code: "CAPTCHA_INVALID",
+          message: "图形验证码不正确或已过期，请重新输入",
+        },
+      });
+    }
+
+    // 2. 邮箱格式
+    const email = normalizeEmail((body?.email as string) ?? "");
+    if (!isValidEmail(email)) {
+      return jsonResponse(400, {
+        success: false,
+        error: { code: "INVALID_EMAIL", message: "邮箱格式不对，请检查" },
+      });
+    }
+
+    // 3. 发信服务是否就绪
+    if (!isMailConfigured(env)) {
+      return jsonResponse(500, {
+        success: false,
+        error: {
+          code: "MAIL_NOT_CONFIGURED",
+          message: "邮件服务未配置，暂时无法发送验证码，请联系站长",
+        },
+      });
+    }
+
+    // 4. 邮箱是否已被绑定
+    const bound = await env.DB
+      .prepare("SELECT userId FROM user_email WHERE email = ?")
+      .bind(email)
+      .first<{ userId: string }>();
+    if (bound) {
+      return jsonResponse(400, {
+        success: false,
+        error: { code: "EMAIL_ALREADY_BOUND", message: "这个邮箱已经绑定过账号了" },
+      });
+    }
+
+    // 5. 限流 + 入库
+    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    const issued = await issueEmailCode(env.DB, email, ip);
+    if (!issued.ok) {
+      if (issued.reason === "COOLDOWN") {
+        const retryAfter = issued.retryAfter ?? 60;
+        return jsonResponse(
+          429,
+          {
+            success: false,
+            error: { code: "COOLDOWN", message: `请 ${retryAfter} 秒后再发送` },
+            retryAfter,
+          },
+          { "Retry-After": String(retryAfter) }
+        );
+      }
+      if (issued.reason === "RATE_LIMITED") {
+        return jsonResponse(429, {
+          success: false,
+          error: { code: "RATE_LIMITED", message: "发送太频繁了，过一会儿再试" },
+        });
+      }
+      return jsonResponse(500, {
+        success: false,
+        error: { code: "DB_ERROR", message: "验证码保存失败，请稍后重试" },
+      });
+    }
+
+    // 6. 发信；失败则清掉刚写入的码，别让用户被 60 秒冷却卡住
+    const dbConfig = await getSiteConfig(env.DB);
+    const siteName = dbConfig?.siteName ?? siteConfig.siteName;
+    try {
+      await sendVerificationCode(env, email, issued.code, siteName);
+    } catch (err) {
+      console.error("[Auth] 发送验证码邮件失败:", err);
+      await env.DB
+        .prepare("DELETE FROM email_verification WHERE email = ?")
+        .bind(email)
+        .run();
+      return jsonResponse(502, {
+        success: false,
+        error: {
+          code: "MAIL_SEND_FAILED",
+          message: "验证码邮件发送失败，请稍后重试或联系站长",
+        },
+      });
+    }
+
+    return jsonResponse(200, { success: true, data: { cooldown: 60 } });
+  }
+
+  // ----------------------------------------------------------
   //  注册：前置验证（在 Better Auth 处理前拦截）
   // ----------------------------------------------------------
   if (isSignUp) {
@@ -360,6 +525,69 @@ export async function handleAuthRequest(
           }
         );
       }
+
+      // 5. 邮箱：必须绑定 + 验证码（含邮箱/学号唯一性预检，避免白烧一次验证码）
+      const bindEmail = normalizeEmail((body.bindEmail as string) ?? "");
+      const emailCode = ((body.emailCode as string) ?? "").trim();
+
+      if (!bindEmail) {
+        return jsonResponse(400, {
+          success: false,
+          error: { code: "EMAIL_REQUIRED", message: "请填写邮箱并完成邮箱验证" },
+        });
+      }
+
+      if (!isValidEmail(bindEmail)) {
+        return jsonResponse(400, {
+          success: false,
+          error: { code: "INVALID_EMAIL", message: "邮箱格式不对，请检查" },
+        });
+      }
+
+      if (!/^\d{6}$/.test(emailCode)) {
+        return jsonResponse(400, {
+          success: false,
+          error: { code: "EMAIL_CODE_REQUIRED", message: "请填写邮箱收到的 6 位验证码" },
+        });
+      }
+
+      // 邮箱已被占用
+      const bound = await env.DB
+        .prepare("SELECT userId FROM user_email WHERE email = ?")
+        .bind(bindEmail)
+        .first<{ userId: string }>();
+
+      if (bound) {
+        return jsonResponse(400, {
+          success: false,
+          error: { code: "EMAIL_ALREADY_BOUND", message: "这个邮箱已经绑定过账号了" },
+        });
+      }
+
+      // 学号已被注册（Better Auth 也会拦，这里提前拦，避免验证码被白白消耗）
+      const existed = await env.DB
+        .prepare("SELECT id FROM user WHERE email = ?")
+        .bind(`${username}@rippling.local`)
+        .first<{ id: string }>();
+
+      if (existed) {
+        return jsonResponse(400, {
+          success: false,
+          error: { code: "USER_ALREADY_EXISTS", message: "这个学号已经注册过了，直接登录就行" },
+        });
+      }
+
+      // 6. 校验邮箱验证码（成功后服务端即删除，防重放）
+      const emailVerified = await consumeEmailCode(env.DB, bindEmail, emailCode);
+      if (!emailVerified) {
+        return jsonResponse(400, {
+          success: false,
+          error: {
+            code: "EMAIL_CODE_INVALID",
+            message: "邮箱验证码不正确或已过期，请重新获取",
+          },
+        });
+      }
     }
   }
 
@@ -403,6 +631,19 @@ export async function handleAuthRequest(
             now
           )
           .run();
+
+        // 绑定注册时验证过的真实邮箱（user.email 仍是占位邮箱，真实邮箱单独存）
+        const bindEmail = normalizeEmail((body?.bindEmail as string) ?? "");
+        if (bindEmail && isValidEmail(bindEmail)) {
+          await env.DB
+            .prepare(
+              `INSERT INTO user_email (userId, email, verifiedAt, createdAt)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(userId) DO UPDATE SET email = excluded.email, verifiedAt = excluded.verifiedAt`
+            )
+            .bind(userId, bindEmail, now, now)
+            .run();
+        }
 
         // 自动创建 / 加入年级板块与班级板块
         await autoJoinGradeAndClassBlocks(env.DB, userId, username);
