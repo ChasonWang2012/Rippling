@@ -25,9 +25,9 @@
     "normal": "#64748B",
     "active": "#10B981",
     "verified": "#3B82F6",
-    "admin": "#F59E0B",
+    "admin": "#8B5CF6",
     "owner": "#8B5CF6",
-    "superadmin": "#EF4444"
+    "superadmin": "#8B5CF6"
   },
   "autoBlock": {
     "gradeEnabled": true,

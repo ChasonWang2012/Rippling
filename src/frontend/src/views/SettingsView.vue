@@ -12,7 +12,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
-import { updateUsername, updateAvatar, updatePassword, updateBadge, getUserProfile, getUserDevices, deleteUserDevice, setMainDevice, deleteAccount } from "../api/user";
+import { updateUsername, updateAvatar, updatePassword, updateBadge, getUserProfile, getUserDevices, deleteUserDevice, setMainDevice, deleteAccount, getMyActivity, purchaseColorTier, type ColorTierOption } from "../api/user";
 import { uploadImage } from "../api/upload";
 import { getAdminSiteConfig, updateAdminSiteConfig } from "../api/admin";
 import { getQuestionBox, updateQuestionBox } from "../api/question";
@@ -67,6 +67,8 @@ onMounted(async () => {
   const mask = await getMyPermissions();
   isSuperAdmin.value = hasPermission(mask, PERM_EDIT_DATABASE);
   canSetBadge.value = hasPermission(mask, PERM_SET_NAME_BADGE);
+  // 名字颜色入口要显示当前档位，进页面就取一次
+  await loadActivity();
   // 有「编辑他人帖子」权限视为管理员，禁止自助注销（后端同样拦截）
   canDeleteAccount.value = !hasPermission(mask, PERM_EDIT_OTHERS_POST);
   // 加载当前用户的 badge（用于名字牌子设置）
@@ -357,6 +359,81 @@ async function confirmDeleteAccount(): Promise<void> {
 }
 
 // ============================================================
+//  名字颜色（活跃度购买五档：灰 → 蓝 → 绿 → 橙 → 红）
+// ============================================================
+
+const colorSheet = ref(false);
+/** 当前可用活跃度 */
+const activityPoints = ref(0);
+/** 当前颜色档位 0-4 */
+const currentTier = ref(0);
+/** 管理员固定紫色，不可购买 */
+const isStaffAccount = ref(false);
+/** 五档价格表（由后端下发） */
+const colorTiers = ref<ColorTierOption[]>([]);
+/** 正在购买的档位（-1 表示空闲） */
+const buyingTier = ref(-1);
+
+/** 拉取活跃度与档位（打开弹层、购买成功后都调用） */
+async function loadActivity(): Promise<void> {
+  try {
+    const info = await getMyActivity();
+    activityPoints.value = info.activityPoints;
+    currentTier.value = info.colorTier;
+    isStaffAccount.value = info.isStaff;
+    colorTiers.value = info.tiers;
+  } catch {
+    // client.ts 已统一 Toast
+  }
+}
+
+/** 打开颜色弹层 */
+async function openColorSheet(): Promise<void> {
+  colorSheet.value = true;
+  await loadActivity();
+}
+
+/** 当前档位的展示信息 */
+const currentTierInfo = computed(() => {
+  return colorTiers.value.find((t) => t.tier === currentTier.value) ?? null;
+});
+
+/**
+ * 购买 / 切换档位
+ *
+ * 一次性消耗：扣掉对应活跃度后直接变成该档，降档也要重新付费。
+ */
+async function handleBuyTier(tier: ColorTierOption): Promise<void> {
+  if (buyingTier.value >= 0) return;
+  if (tier.tier === currentTier.value) return;
+
+  if (activityPoints.value < tier.price) {
+    showToast(`活跃度不足，还需要 ${tier.price - activityPoints.value} 点`, "error");
+    return;
+  }
+
+  const tip =
+    tier.price === 0
+      ? `确定切换为「${tier.label}」？`
+      : `确定花 ${tier.price} 活跃度换成「${tier.label}」？一次性消耗，之后降档也要重新购买。`;
+  if (!window.confirm(tip)) return;
+
+  buyingTier.value = tier.tier;
+  try {
+    const data = await purchaseColorTier(tier.tier);
+    activityPoints.value = data.activityPoints;
+    currentTier.value = data.colorTier;
+    showToast(`已换成「${tier.label}」`, "success");
+    // 名字颜色在帖子/评论里由服务端算，刷新会话拿到最新资料
+    await auth.fetchSession();
+  } catch {
+    // client.ts 已统一 Toast（余额不足等）
+  } finally {
+    buyingTier.value = -1;
+  }
+}
+
+// ============================================================
 //  主题（每台设备各自一份）
 //
 //  规则只有一条：**本地自定义优先于全站默认**。
@@ -535,6 +612,24 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
         <span class="text-ink-soft">
           {{ myBadge || "未设置" }}
         </span>
+      </button>
+
+      <!-- 名字颜色（活跃度购买五档） -->
+      <button
+        v-if="auth.isLoggedIn"
+        type="button"
+        class="flex w-full items-center justify-between border-b border-line py-3 text-sm"
+        @click="openColorSheet"
+      >
+        <span>名字颜色</span>
+        <div class="flex items-center gap-1.5 text-ink-soft">
+          <span
+            class="h-3 w-3 rounded-full"
+            :style="{ background: isStaffAccount ? '#8B5CF6' : currentTierInfo?.color || '#64748B' }"
+          />
+          <span>{{ isStaffAccount ? "紫色（管理员）" : currentTierInfo?.label || "灰" }}</span>
+          <AppSvgIcon name="back" :size="16" class="rotate-180" />
+        </div>
       </button>
 
       <!-- 登录设备管理 -->
@@ -860,6 +955,59 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
           {{ badgeSubmitting ? "提交中…" : "确认修改" }}
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- 名字颜色底部弹层（活跃度购买） -->
+  <div
+    v-if="colorSheet"
+    class="fixed inset-0 z-50 flex items-end bg-black/40"
+    @click.self="colorSheet = false"
+  >
+    <div
+      class="mx-auto w-full max-w-app rounded-t-2xl bg-surface p-4"
+      style="padding-bottom: calc(1rem + env(safe-area-inset-bottom))"
+    >
+      <div class="mb-1 flex items-center justify-between">
+        <h3 class="font-semibold">名字颜色</h3>
+        <span class="text-xs text-ink-soft">活跃度 {{ activityPoints }}</span>
+      </div>
+
+      <p v-if="isStaffAccount" class="py-8 text-center text-sm text-ink-soft">
+        管理员固定为紫色，无需购买颜色。
+      </p>
+
+      <template v-else>
+        <p class="mb-3 text-xs leading-relaxed text-ink-soft">
+          发帖 +5、评论 +2、帖子被赞 +1、每日登录 +1。购买为一次性消耗，降档同样需要重新购买。
+        </p>
+
+        <div class="grid grid-cols-5 gap-2">
+          <button
+            v-for="t in colorTiers"
+            :key="t.tier"
+            type="button"
+            class="flex flex-col items-center gap-1 rounded-xl border p-2 transition-colors"
+            :class="t.tier === currentTier ? 'border-primary bg-primary/5' : 'border-line active:bg-page'"
+            :disabled="buyingTier >= 0"
+            @click="handleBuyTier(t)"
+          >
+            <span class="h-7 w-7 rounded-full" :style="{ background: t.color }" />
+            <span class="text-[11px] font-medium" :style="{ color: t.color }">{{ t.label }}</span>
+            <span class="text-[10px] text-ink-soft">
+              {{ t.tier === currentTier ? "使用中" : t.price === 0 ? "免费" : t.price }}
+            </span>
+          </button>
+        </div>
+
+        <p class="mt-3 text-[11px] leading-relaxed text-ink-soft">
+          当前余额 {{ activityPoints }} 点。余额不足时，多发帖、参与评论或被别人点赞都能积累。
+        </p>
+      </template>
+
+      <button type="button" class="btn-secondary mt-3 w-full" @click="colorSheet = false">
+        关闭
+      </button>
     </div>
   </div>
 

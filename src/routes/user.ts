@@ -39,7 +39,18 @@ import {
   deleteUserDevice,
   setMainUserDevice,
   deactivateUser,
+  getActivityInfo,
+  purchaseColorTier,
+  touchDailyLogin,
 } from "../db";
+import {
+  COLOR_TIERS,
+  normalizeColorTier,
+} from "../utils/userLevel";
+import {
+  MASK_ACCESS_ADMIN_PANEL,
+  hasPermission,
+} from "../shared/permissions";
 import { generateUUID } from "../utils/uuid";
 import { nowISO } from "../utils/time";
 
@@ -438,6 +449,106 @@ userRoutes.post("/devices/:deviceId/main", async (c) => {
   if (!success) return notFound(c, "设备不存在");
 
   return c.json({ success: true });
+});
+
+// ============================================================
+//  GET /activity  — 我的活跃度与颜色档位
+// ============================================================
+//
+// 返回当前余额、当前档位、五档价格表；
+// 管理员返回 isStaff=true（前端提示固定紫色、不可购买）。
+
+userRoutes.get("/activity", async (c) => {
+  const user = c.get("user")!;
+
+  // 懒补每日登录分：长期保持登录的用户不会重新走登录接口，
+  // 这里按「今天是否已加过」的条件 UPDATE 兜底，重复调用不会多算。
+  await touchDailyLogin(c.env.DB, user.id);
+
+  const [info, permRow] = await Promise.all([
+    getActivityInfo(c.env.DB, user.id),
+    c.env.DB
+      .prepare("SELECT permissions FROM user_profile WHERE userId = ?")
+      .bind(user.id)
+      .first<{ permissions: number | null }>(),
+  ]);
+
+  const isStaff = permRow
+    ? hasPermission(BigInt(permRow.permissions ?? 0), MASK_ACCESS_ADMIN_PANEL)
+    : false;
+
+  return c.json({
+    success: true,
+    data: {
+      activityPoints: info.activityPoints,
+      colorTier: info.colorTier,
+      isStaff,
+      tiers: COLOR_TIERS.map((t) => ({
+        tier: t.tier,
+        key: t.key,
+        label: t.label,
+        price: t.price,
+        color: t.color,
+      })),
+    },
+  });
+});
+
+// ============================================================
+//  POST /color  — 用活跃度购买颜色档位
+// ============================================================
+//
+// 一次性消耗：扣除对应活跃度，档位直接变为目标档（降档同样需要付费）。
+// 管理员/超管固定紫色，禁止购买。
+
+userRoutes.post("/color", async (c) => {
+  const user = c.get("user")!;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return badRequest(c, "请求体格式错误");
+  }
+
+  // 管理员固定紫色，不参与购买
+  const permRow = await c.env.DB
+    .prepare("SELECT permissions FROM user_profile WHERE userId = ?")
+    .bind(user.id)
+    .first<{ permissions: number | null }>();
+  if (permRow && hasPermission(BigInt(permRow.permissions ?? 0), MASK_ACCESS_ADMIN_PANEL)) {
+    return badRequest(c, "管理员账号固定为紫色，无需购买颜色");
+  }
+
+  const tier = normalizeColorTier(body.tier);
+  const result = await purchaseColorTier(c.env.DB, user.id, tier);
+
+  if (!result.ok) {
+    if (result.code === "INVALID_TIER") return badRequest(c, "颜色档位不合法");
+    if (result.code === "ALREADY_CURRENT") return badRequest(c, "你已经在使用这个颜色");
+    return badRequest(c, "活跃度不足，继续发帖、评论或被赞可以积累");
+  }
+
+  // 写 user_log 便于审计
+  await c.env.DB
+    .prepare(
+      "INSERT INTO user_log (id, userId, action, detail, createdAt) VALUES (?, ?, 'purchase_color', ?, ?)"
+    )
+    .bind(
+      generateUUID(),
+      user.id,
+      JSON.stringify({ tier: result.colorTier, activityPoints: result.activityPoints }),
+      nowISO()
+    )
+    .run();
+
+  return c.json({
+    success: true,
+    data: {
+      activityPoints: result.activityPoints ?? 0,
+      colorTier: result.colorTier ?? 0,
+    },
+  });
 });
 
 export default userRoutes;

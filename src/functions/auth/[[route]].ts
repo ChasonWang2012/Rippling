@@ -21,7 +21,7 @@ import { checkRateLimit } from "../../utils/rate-limit";
 import { generateUUID } from "../../utils/uuid";
 import { nowISO } from "../../utils/time";
 import { DEFAULT_USER_PERMISSIONS } from "../../shared/permissions";
-import { getSiteConfig } from "../../db";
+import { getSiteConfig, touchDailyLogin } from "../../db";
 import siteConfig from "../../config/site.config.json";
 import { generateCaptchaImage, signCaptcha, verifyCaptcha } from "../../utils/captcha";
 import { isTurnstileConfigured, verifyTurnstileTokenDetailed } from "../../utils/turnstile";
@@ -720,6 +720,9 @@ export async function handleAuthRequest(
           )
           .bind(generateUUID(), userId, deviceId, now, now, now)
           .run();
+
+        // 活跃度：每日首次登录 +1（同日重复登录不会加分）
+        await touchDailyLogin(env.DB, userId);
       }
     } catch (err) {
       console.error("[Auth] Failed to bind device after sign-in:", err);

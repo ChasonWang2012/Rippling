@@ -109,3 +109,38 @@ export function deleteUserDevice(deviceId: string): Promise<void> {
 export function setMainDevice(deviceId: string): Promise<void> {
   return apiPost<void>(`/api/user/devices/${encodeURIComponent(deviceId)}/main`);
 }
+
+// ============================================================
+//  活跃度与名字颜色
+// ============================================================
+
+/** 颜色档位（后端下发，价格与配色以服务端为准） */
+export interface ColorTierOption {
+  tier: number;
+  key: string;
+  label: string;
+  /** 购买需消耗的活跃度（0 档免费） */
+  price: number;
+  color: string;
+}
+
+/** 我的活跃度与颜色档位 */
+export interface MyActivityInfo {
+  activityPoints: number;
+  colorTier: number;
+  /** 管理员固定紫色，不可购买 */
+  isStaff: boolean;
+  tiers: ColorTierOption[];
+}
+
+/** 查询我的活跃度与颜色档位 */
+export function getMyActivity(): Promise<MyActivityInfo> {
+  return apiGet<MyActivityInfo>("/api/user/activity");
+}
+
+/** 购买颜色档位（一次性消耗活跃度） */
+export function purchaseColorTier(
+  tier: number
+): Promise<{ activityPoints: number; colorTier: number }> {
+  return apiPost<{ activityPoints: number; colorTier: number }>("/api/user/color", { tier });
+}

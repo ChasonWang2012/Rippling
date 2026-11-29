@@ -88,7 +88,7 @@ export async function getUserProfileById(
 ): Promise<PublicUserProfile | FullUserProfile | null> {
   const row = await db
     .prepare(
-      `SELECT userId, studentId, username, permissions, nameColor, badge,
+      `SELECT userId, studentId, username, permissions, nameColor, badge, colorTier,
               questionBoxEnabled, violationCount, createdAt
        FROM user_profile WHERE userId = ?`
     )
@@ -98,6 +98,7 @@ export async function getUserProfileById(
       studentId: string | null;
       username: string;
       permissions: number;
+      colorTier: number | null;
       nameColor: string | null;
       badge: string | null;
       questionBoxEnabled: number;
@@ -129,7 +130,7 @@ export async function getUserProfileById(
   const base: PublicUserProfile = {
     userId: row.userId,
     username: row.username,
-    nameColor: computeNameColor(BigInt(row.permissions), nameColors),
+    nameColor: computeNameColor(BigInt(row.permissions), nameColors, undefined, row.colorTier ?? 0),
     badge: row.badge,
     grade,
     questionBoxEnabled: !!row.questionBoxEnabled,
@@ -162,7 +163,7 @@ export async function getUserProfileByUsername(
 ): Promise<PublicUserProfile | null> {
   const row = await db
     .prepare(
-      `SELECT userId, username, permissions, badge, questionBoxEnabled, createdAt
+      `SELECT userId, username, permissions, badge, colorTier, questionBoxEnabled, createdAt
        FROM user_profile WHERE username = ?`
     )
     .bind(username)
@@ -170,6 +171,7 @@ export async function getUserProfileByUsername(
       userId: string;
       username: string;
       permissions: number;
+      colorTier: number | null;
       badge: string | null;
       questionBoxEnabled: number;
       createdAt: string;
@@ -193,7 +195,7 @@ export async function getUserProfileByUsername(
   return {
     userId: row.userId,
     username: row.username,
-    nameColor: computeNameColor(BigInt(row.permissions), nameColors),
+    nameColor: computeNameColor(BigInt(row.permissions), nameColors, undefined, row.colorTier ?? 0),
     badge: row.badge,
     questionBoxEnabled: !!row.questionBoxEnabled,
     followingCount: followingRow?.count ?? 0,
@@ -233,7 +235,7 @@ export async function getUserPublicProfile(
   // 避免用户在设置中开启提问箱后入口仍不显示。
   const row = await db
     .prepare(
-      `SELECT p.userId, p.username, p.studentId, p.permissions, p.badge, p.createdAt,
+      `SELECT p.userId, p.username, p.studentId, p.permissions, p.badge, p.colorTier, p.createdAt,
               u.image AS avatar, COALESCE(qb.enabled, 0) AS boxEnabled
        FROM user_profile p
        LEFT JOIN user u ON u.id = p.userId
@@ -246,6 +248,7 @@ export async function getUserPublicProfile(
       username: string;
       studentId: string | null;
       permissions: number;
+      colorTier: number | null;
       badge: string | null;
       createdAt: string;
       avatar: string | null;
@@ -284,7 +287,7 @@ export async function getUserPublicProfile(
   return {
     userId: row.userId,
     username: row.username,
-    nameColor: computeNameColor(BigInt(row.permissions), nameColors),
+    nameColor: computeNameColor(BigInt(row.permissions), nameColors, undefined, row.colorTier ?? 0),
     badge: row.badge,
     grade,
     avatar: row.avatar,
@@ -739,6 +742,7 @@ interface AdminUserRow {
   username: string;
   studentId: string | null;
   permissions: number;
+  colorTier: number | null;
   nameColor: string | null;
   badge: string | null;
   violationCount: number;
@@ -757,7 +761,7 @@ function toAdminUserInfo(
     username: row.username,
     studentId: row.studentId,
     permissions: BigInt(row.permissions),
-    nameColor: computeNameColor(BigInt(row.permissions), nameColors),
+    nameColor: computeNameColor(BigInt(row.permissions), nameColors, undefined, row.colorTier ?? 0),
     badge: row.badge,
     grade: extractGradeFromStudentId(row.studentId, autoBlock),
     violationCount: row.violationCount,

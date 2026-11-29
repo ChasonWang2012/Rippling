@@ -636,7 +636,7 @@ async function batchGetAuthors(
     // permissions 用于按等级计算 nameColor
     const rows = await db
       .prepare(
-        `SELECT p.userId, p.username, p.permissions, p.badge, u.image AS avatar
+        `SELECT p.userId, p.username, p.permissions, p.badge, p.colorTier, u.image AS avatar
          FROM user_profile p
          LEFT JOIN user u ON u.id = p.userId
          WHERE p.userId IN (${placeholders})`
@@ -646,6 +646,7 @@ async function batchGetAuthors(
         userId: string;
         username: string;
         permissions: number;
+        colorTier: number | null;
         badge: string | null;
         avatar: string | null;
       }>();
@@ -655,7 +656,7 @@ async function batchGetAuthors(
         id: row.userId,
         username: row.username,
         // nameColor 不再取 user_profile.nameColor，按用户等级动态计算
-        nameColor: computeNameColor(BigInt(row.permissions), nameColors),
+        nameColor: computeNameColor(BigInt(row.permissions), nameColors, undefined, row.colorTier ?? 0),
         badge: row.badge,
         avatar: row.avatar,
       });

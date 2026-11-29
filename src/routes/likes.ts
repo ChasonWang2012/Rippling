@@ -12,7 +12,7 @@ import { Hono } from "hono";
 import type { CloudflareEnv } from "../auth";
 import type { AppContextVars } from "../middleware/auth";
 import { requirePermission } from "../middleware/permission";
-import { toggleLike, getLikeCount } from "../db";
+import { toggleLike, getLikeCount, addActivityPoints, ACTIVITY_POINTS } from "../db";
 import { checkRateLimit } from "../utils/rate-limit";
 import { PERM_LIKE } from "../shared/permissions";
 import { VALIDATION_ERROR, RATE_LIMITED } from "../utils/errors";
@@ -62,6 +62,23 @@ likeRoutes.post("/", requirePermission(PERM_LIKE), async (c) => {
   }
 
   const result = await toggleLike(c.env.DB, targetType, targetId, user.id);
+
+  // 活跃度：只有「新点赞」才给内容作者 +1（取消点赞不扣分）
+  if (result.liked) {
+    try {
+      // 帖子与评论都存在 post 表（评论 parentId 非空），统一按 id 查作者
+      const authorRow = await c.env.DB
+        .prepare("SELECT authorId FROM post WHERE id = ?")
+        .bind(targetId)
+        .first<{ authorId: string }>();
+      // 自己不给自己刷分
+      if (authorRow && authorRow.authorId !== user.id) {
+        await addActivityPoints(c.env.DB, authorRow.authorId, ACTIVITY_POINTS.receiveLike);
+      }
+    } catch (err) {
+      console.error("[activity] 点赞加分失败:", err);
+    }
+  }
 
   return c.json({ success: true, data: { liked: result.liked, likeCount: result.count } });
 });

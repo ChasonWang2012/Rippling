@@ -221,15 +221,20 @@ export const ROLE_USER =
   MASK_CREATE_VOTE |
   MASK_SUBMIT_VERIFICATION;
 
-/** 认证用户：用户权限 + 设置昵称徽章、提交认证 */
+/**
+ * 认证用户：用户权限 + 提交认证
+ *
+ * 注意：2026-11 起「设置名字牌子」只给管理员（及被单独授予该权限的人），
+ * 认证用户不再默认拥有，避免所有人名字后面都挂 tag。
+ */
 export const ROLE_VERIFIED =
   ROLE_USER |
-  MASK_SET_NAME_BADGE |
   MASK_SUBMIT_VERIFICATION;
 
-/** 管理员：认证用户权限 + 管理面板、编辑/删除他人帖子、置顶、审核大事记、板块管理、查看/处理工单、查看匿名身份、查看管理日志、查看数据库 */
+/** 管理员：认证用户权限 + 管理面板、编辑/删除他人帖子、置顶、审核大事记、板块管理、查看/处理工单、查看匿名身份、查看管理日志、查看数据库、设置名字牌子 */
 export const ROLE_ADMIN =
   ROLE_VERIFIED |
+  MASK_SET_NAME_BADGE |
   MASK_ACCESS_ADMIN_PANEL |
   MASK_EDIT_OTHERS_POST |
   MASK_DELETE_OTHERS_POST |

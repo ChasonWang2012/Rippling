@@ -29,6 +29,8 @@ import {
   createNotification,
   enrichPost,
   enrichPosts,
+  addActivityPoints,
+  ACTIVITY_POINTS,
 } from "../db";
 import type { ArchiveEnv } from "../utils/archive";
 import type { CurrentUser } from "../utils/permission";
@@ -176,6 +178,9 @@ postRoutes.post("/", requirePermission(PERM_CREATE_POST), async (c) => {
       NOT_FOUND.statusCode as any
     );
   }
+
+  // 活跃度：发帖 +5
+  await addActivityPoints(c.env.DB, user.id, ACTIVITY_POINTS.createPost);
 
   return c.json({ success: true, data: { id } });
 });
@@ -386,6 +391,9 @@ postRoutes.post("/comment", requirePermission(PERM_COMMENT), async (c) => {
       content: `${username} 评论了你的${targetLabel}`,
     });
   }
+
+  // 活跃度：评论 +2
+  await addActivityPoints(c.env.DB, user.id, ACTIVITY_POINTS.createComment);
 
   return c.json({ success: true, data: { id } });
 });

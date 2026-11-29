@@ -192,3 +192,16 @@ export {
   getUnreadCount,
   deleteNotification,
 } from "./notification";
+
+// 活跃度与名字颜色档位
+export {
+  ACTIVITY_POINTS,
+  addActivityPoints,
+  touchDailyLogin,
+  getActivityInfo,
+  purchaseColorTier,
+  todayInChina,
+  type ActivityInfo,
+  type PurchaseCode,
+  type PurchaseResult,
+} from "./activity";
