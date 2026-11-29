@@ -19,7 +19,7 @@
 /* eslint-env serviceworker */
 
 /** 缓存版本号：每次发版（sw.js 或资源结构变化）手动递增 */
-const VERSION = "v2";
+const VERSION = "v3";
 
 /** 静态资源缓存（App Shell：HTML / JS / CSS / 图标 / manifest） */
 const STATIC_CACHE = `rippling-static-${VERSION}`;
@@ -141,7 +141,7 @@ async function cacheFirst(request) {
 }
 
 /** 导航请求最多等这么久，超过就用缓存外壳先渲染（跨境链路经常是"不动"而不是"报错"） */
-const NAVIGATION_TIMEOUT_MS = 4000;
+const NAVIGATION_TIMEOUT_MS = 12000;
 
 /**
  * Network First（带超时）：优先网络，成功后更新缓存，失败或超时回退缓存

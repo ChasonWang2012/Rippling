@@ -319,6 +319,11 @@ async function handleSignOut(): Promise<void> {
 
 /** 打开注销确认弹窗 */
 function openDeleteDialog(): void {
+  // 管理员不允许自助注销：给出明确提示，而不是让按钮消失（否则用户会以为坏了）
+  if (!canDeleteAccount.value) {
+    showToast("管理员账号不能自助注销，避免站点无人管理", "error");
+    return;
+  }
   deletePassword.value = "";
   showDeleteDialog.value = true;
 }
@@ -560,7 +565,7 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
 
       <!-- 注销账号（不可逆，独立确认弹窗） -->
       <button
-        v-if="auth.isLoggedIn && canDeleteAccount"
+        v-if="auth.isLoggedIn"
         type="button"
         class="flex w-full items-center justify-between py-3 text-sm text-red-500"
         @click="openDeleteDialog"
@@ -957,7 +962,7 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
 
     <!-- 注销账号确认弹窗（不可逆操作，必须输密码） -->
     <div
-      v-if="showDeleteDialog"
+      v-show="showDeleteDialog"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-6"
       @click.self="showDeleteDialog = false"
     >
