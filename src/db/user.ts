@@ -468,10 +468,20 @@ export async function updatePermissions(
 // ============================================================
 
 /**
- * 注销用户账号
+ * 注销用户账号（彻底清理，释放学号与邮箱）
  *
- * 设置 isDeactivated = 1（学号保留，UNIQUE 约束阻止重新注册），
- * 并记录到 user_log。注销后 auth 中间件会拒绝登录。
+ * 与旧实现的区别：旧版只把 isDeactivated 置 1，学号仍占着 UNIQUE 约束，
+ * 导致注销后本人和后来的学生都无法再用这个学号注册。现在做真正的清理：
+ *
+ *   1. 删除真实邮箱绑定（释放 user_email.email）
+ *   2. 删除 account / session（立即下线，且失去登录凭据）
+ *   3. 删除设备与通知
+ *   4. user_profile.studentId 置 NULL（释放学号 UNIQUE）+ 昵称匿名化
+ *   5. user.email 改为 deleted-<id>@rippling.local（释放学号邮箱 UNIQUE）
+ *   6. 清掉该邮箱尚未使用的验证码
+ *
+ * 保留 user / user_profile 行本身，让已发布的帖子、评论、工单仍能显示
+ * 「已注销用户」，不会因为外键断裂而报错或丢失内容。
  *
  * @returns false 表示用户不存在
  */
@@ -481,19 +491,59 @@ export async function deactivateUser(
 ): Promise<boolean> {
   const now = nowISO();
 
-  const result = await db
-    .prepare("UPDATE user_profile SET isDeactivated = 1, updatedAt = ? WHERE userId = ?")
+  const row = await db
+    .prepare("SELECT email FROM user WHERE id = ?")
+    .bind(userId)
+    .first<{ email: string | null }>();
+  if (!row) return false;
+
+  // 1) 释放真实邮箱绑定
+  await db.prepare("DELETE FROM user_email WHERE userId = ?").bind(userId).run();
+
+  // 2) 删除登录凭据与会话：密码哈希没了，登录不可能成功
+  await db.prepare("DELETE FROM account WHERE userId = ?").bind(userId).run();
+  await db.prepare("DELETE FROM session WHERE userId = ?").bind(userId).run();
+
+  // 3) 设备指纹与个人通知
+  await db.prepare("DELETE FROM user_device WHERE userId = ?").bind(userId).run();
+  await db.prepare("DELETE FROM notification WHERE userId = ?").bind(userId).run();
+
+  // 4) 释放学号（UNIQUE）+ 资料匿名化
+  await db
+    .prepare(
+      `UPDATE user_profile
+          SET studentId = NULL, username = '已注销用户', badge = NULL,
+              isDeactivated = 1, updatedAt = ?
+        WHERE userId = ?`
+    )
     .bind(now, userId)
     .run();
 
-  if (!result.meta.changes) return false;
+  // 5) 匿名化账号本身，并让 email 的唯一约束不再挡住同学注册
+  await db
+    .prepare(
+      `UPDATE user
+          SET email = ?, name = '已注销用户', image = NULL,
+              emailVerified = 0, updatedAt = ?
+        WHERE id = ?`
+    )
+    .bind(`deleted-${userId}@rippling.local`, now, userId)
+    .run();
 
-  // 记录到 user_log
+  // 6) 清掉该邮箱还在冷却中的验证码记录
+  if (row.email) {
+    await db
+      .prepare("DELETE FROM email_verification WHERE email = ?")
+      .bind(row.email)
+      .run();
+  }
+
+  // 7) 审计日志（记录原学号邮箱不可行——已清空，仅留动作）
   await db
     .prepare(
       "INSERT INTO user_log (id, userId, action, detail, createdAt) VALUES (?, ?, 'deactivate_account', ?, ?)"
     )
-    .bind(generateUUID(), userId, JSON.stringify({ isDeactivated: 1 }), now)
+    .bind(generateUUID(), userId, JSON.stringify({ purged: true }), now)
     .run();
 
   return true;

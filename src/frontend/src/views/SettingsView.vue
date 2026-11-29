@@ -12,7 +12,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
-import { updateUsername, updateAvatar, updatePassword, updateBadge, getUserProfile, getUserDevices, deleteUserDevice, setMainDevice } from "../api/user";
+import { updateUsername, updateAvatar, updatePassword, updateBadge, getUserProfile, getUserDevices, deleteUserDevice, setMainDevice, deleteAccount } from "../api/user";
 import { uploadImage } from "../api/upload";
 import { getAdminSiteConfig, updateAdminSiteConfig } from "../api/admin";
 import { getQuestionBox, updateQuestionBox } from "../api/question";
@@ -20,7 +20,7 @@ import { useAuthStore } from "../stores/auth";
 import { useThemeStore } from "../stores/theme";
 import { useMotionStore } from "../stores/motion";
 import { clearPermissionCache, getMyPermissions } from "../utils/myPermissions";
-import { hasPermission, PERM_EDIT_DATABASE, PERM_SET_NAME_BADGE } from "../utils/permission";
+import { hasPermission, PERM_EDIT_DATABASE, PERM_SET_NAME_BADGE, PERM_EDIT_OTHERS_POST } from "../utils/permission";
 import { compressImage } from "../utils/compressImage";
 import { formatDateTime } from "../utils/format";
 import { showToast } from "../utils/toast";
@@ -47,6 +47,13 @@ const myNameColor = ref<string | null>(null);
 /** 自己的头像地址（资料接口拿到的为准，会话里的 image 可能过期） */
 const myAvatarUrl = ref<string | null>(null);
 
+/** 能否自助注销（管理员不允许，避免站点没人管） */
+const canDeleteAccount = ref(false);
+/** 注销确认弹窗 */
+const showDeleteDialog = ref(false);
+const deletePassword = ref("");
+const deleting = ref(false);
+
 /** 重新观看首次使用引导（每次都从第一步开始，不影响其他设置） */
 async function onRestartTour(): Promise<void> {
   try {
@@ -60,6 +67,8 @@ onMounted(async () => {
   const mask = await getMyPermissions();
   isSuperAdmin.value = hasPermission(mask, PERM_EDIT_DATABASE);
   canSetBadge.value = hasPermission(mask, PERM_SET_NAME_BADGE);
+  // 有「编辑他人帖子」权限视为管理员，禁止自助注销（后端同样拦截）
+  canDeleteAccount.value = !hasPermission(mask, PERM_EDIT_OTHERS_POST);
   // 加载当前用户的 badge（用于名字牌子设置）
   if (auth.userId) {
     try {
@@ -305,6 +314,44 @@ async function handleSignOut(): Promise<void> {
 }
 
 // ============================================================
+//  注销账号（不可逆）
+// ============================================================
+
+/** 打开注销确认弹窗 */
+function openDeleteDialog(): void {
+  deletePassword.value = "";
+  showDeleteDialog.value = true;
+}
+
+/** 确认注销：服务端验密后彻底清理，学号与邮箱立即释放 */
+async function confirmDeleteAccount(): Promise<void> {
+  if (deleting.value) return;
+  if (!deletePassword.value) {
+    showToast("请输入登录密码", "error");
+    return;
+  }
+
+  deleting.value = true;
+  try {
+    await deleteAccount(deletePassword.value);
+    showDeleteDialog.value = false;
+    clearPermissionCache();
+    // 会话已被服务端清空，signOut 失败也无所谓
+    try {
+      await auth.signOut();
+    } catch {
+      // 忽略：凭据已删除
+    }
+    showToast("账号已注销，学号与邮箱已释放", "success");
+    router.replace("/login");
+  } catch {
+    // client.ts 已统一 Toast（密码不正确等）
+  } finally {
+    deleting.value = false;
+  }
+}
+
+// ============================================================
 //  主题（每台设备各自一份）
 //
 //  规则只有一条：**本地自定义优先于全站默认**。
@@ -511,14 +558,16 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
         <AppSvgIcon name="logout" :size="16" class="text-ink-soft" />
       </button>
 
-      <!-- 注销账号 -->
-      <RouterLink
-        to="/ticket/create?type=account_deletion"
+      <!-- 注销账号（不可逆，独立确认弹窗） -->
+      <button
+        v-if="auth.isLoggedIn && canDeleteAccount"
+        type="button"
         class="flex w-full items-center justify-between py-3 text-sm text-red-500"
+        @click="openDeleteDialog"
       >
         <span>注销账号</span>
         <AppSvgIcon name="back" :size="16" class="rotate-180" />
-      </RouterLink>
+      </button>
     </section>
 
     <!-- 修改密码 -->
@@ -904,6 +953,41 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
       >
         关闭
       </button>
+    </div>
+
+    <!-- 注销账号确认弹窗（不可逆操作，必须输密码） -->
+    <div
+      v-if="showDeleteDialog"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-6"
+      @click.self="showDeleteDialog = false"
+    >
+      <div class="w-full max-w-sm rounded-2xl border border-line bg-surface p-5">
+        <h3 class="mb-2 font-semibold text-ink">确定注销账号？</h3>
+        <p class="mb-4 text-sm leading-relaxed text-ink-soft">
+          注销后无法恢复：登录凭据、设备记录、通知和邮箱绑定会被删除，<b>学号与邮箱立即释放</b>给其他同学使用。
+          你发布过的帖子会保留，作者显示为「已注销用户」。
+        </p>
+        <input
+          v-model="deletePassword"
+          type="password"
+          class="input-base mb-3"
+          placeholder="输入登录密码以确认"
+          autocomplete="current-password"
+        />
+        <div class="flex gap-2">
+          <button type="button" class="btn-secondary flex-1" @click="showDeleteDialog = false">
+            取消
+          </button>
+          <button
+            type="button"
+            class="btn-secondary flex-1 text-red-500"
+            :disabled="deleting"
+            @click="confirmDeleteAccount"
+          >
+            {{ deleting ? "注销中…" : "确认注销" }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

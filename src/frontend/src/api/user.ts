@@ -80,6 +80,16 @@ export function updatePassword(
   return apiPost<void>("/api/user/password", { currentPassword, newPassword });
 }
 
+/**
+ * 注销账号（不可逆，需密码确认）
+ *
+ * 后端会删除登录凭据、设备、通知、邮箱绑定，并释放学号与邮箱，
+ * 已发布的帖子保留并显示为「已注销用户」。
+ */
+export function deleteAccount(password: string): Promise<void> {
+  return apiPost<void>("/api/user/account/delete", { password });
+}
+
 /** 管理员查看用户详情（access_admin_panel 权限） */
 export function getUserProfileForAdmin(userId: string): Promise<UserProfile> {
   return apiGet<UserProfile>("/api/admin/user", { params: { id: userId } });

@@ -23,6 +23,7 @@ import {
   PERM_MODIFY_OWN_USERNAME,
   PERM_MODIFY_PASSWORD,
   PERM_SET_NAME_BADGE,
+  PERM_EDIT_OTHERS_POST,
 } from "../shared/permissions";
 import { UNAUTHORIZED, VALIDATION_ERROR, NOT_FOUND, RATE_LIMITED } from "../utils/errors";
 import {
@@ -37,6 +38,7 @@ import {
   listUserDevices,
   deleteUserDevice,
   setMainUserDevice,
+  deactivateUser,
 } from "../db";
 import { generateUUID } from "../utils/uuid";
 import { nowISO } from "../utils/time";
@@ -282,6 +284,51 @@ userRoutes.post("/password", requirePermission(PERM_MODIFY_PASSWORD), async (c) 
   )
     .bind(generateUUID(), user.id, "{}", nowISO())
     .run();
+
+  return c.json({ success: true });
+});
+
+// ============================================================
+//  POST /account/delete  — 自助注销账号（密码确认，彻底清理）
+// ============================================================
+//
+// 注销后会立即释放学号与绑定邮箱，其他同学可重新注册；
+// 已发布的帖子、评论保留，作者显示为「已注销用户」。
+
+userRoutes.post("/account/delete", async (c) => {
+  const user = c.get("user")!;
+
+  // 管理员 / 版主不允许自助注销，否则站点可能没人管
+  const adminBit = 1n << BigInt(PERM_EDIT_OTHERS_POST);
+  if ((user.permissions & adminBit) !== 0n) {
+    return badRequest(c, "管理员账号不能自助注销，请先移除管理权限");
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return badRequest(c, "请求体格式错误");
+  }
+
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!password) return badRequest(c, "请输入密码以确认注销");
+
+  const row = await c.env.DB.prepare("SELECT email FROM user WHERE id = ?")
+    .bind(user.id)
+    .first<{ email: string }>();
+  if (!row) return notFound(c);
+
+  // 借用 Better Auth 的登录能力校验密码：密码错会抛异常
+  try {
+    const auth = createAuth(c.env);
+    await auth.api.signInEmail({ body: { email: row.email, password } });
+  } catch {
+    return badRequest(c, "密码不正确，无法注销");
+  }
+
+  const ok = await deactivateUser(c.env.DB, user.id);
+  if (!ok) return notFound(c);
 
   return c.json({ success: true });
 });
