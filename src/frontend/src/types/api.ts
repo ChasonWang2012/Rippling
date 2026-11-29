@@ -599,18 +599,34 @@ export interface SiteConfigTypeBonus {
   vote: number;
 }
 
-/** /api/bootstrap 返回：首屏一次拿齐的四样东西 */
-export interface BootstrapData {
-  /** 是否已完成初始化向导 */
-  initialized: boolean;
-  /** 站点配置 */
-  config: SiteConfig;
-  /** 会话（游客为 null） */
-  session: SessionInfo | null;
-  /** 权限掩码十进制字符串，游客为 "0" */
-  permissions: string;
-}
-
+/** 首页横幅广告位（左上角 2:1） */
+export interface SiteConfigHomeAd {
+  /** 是否展示 */
+  enabled: boolean;
+  /** 主标题 */
+  title: string;
+  /** 副标题 */
+  subtitle: string;
+  /** 背景图 URL（2:1，空串用渐变底） */
+  image: string;
+  /** 点击跳转地址（空串不可点） */
+  link: string;
+  /** 角标文案 */
+  badge: string;
+}
+
+/** /api/bootstrap 返回：首屏一次拿齐的四样东西 */
+export interface BootstrapData {
+  /** 是否已完成初始化向导 */
+  initialized: boolean;
+  /** 站点配置 */
+  config: SiteConfig;
+  /** 会话（游客为 null） */
+  session: SessionInfo | null;
+  /** 权限掩码十进制字符串，游客为 "0" */
+  permissions: string;
+}
+
 /** 站点配置（/api/config 返回） */
 export interface SiteConfig {
   siteName: string;
@@ -629,6 +645,8 @@ export interface SiteConfig {
   nameColors: SiteConfigNameColors;
   /** 学号自动分板块配置 */
   autoBlock?: SiteConfigAutoBlock;
+  /** 首页横幅广告位（旧配置可能缺失） */
+  homeAd?: SiteConfigHomeAd;
   /** 登录墙档位（旧配置可能缺失 → 按 hard 处理，见 utils/loginWall.ts） */
   loginWall?: LoginWallMode;
 }

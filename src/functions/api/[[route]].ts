@@ -41,7 +41,7 @@ import { loginWall } from "../../middleware/loginWall";
 import type { AppContextVars } from "../../middleware/auth";
 import { deviceMiddleware } from "../../middleware/device";
 import { edgeCache } from "../../middleware/edgeCache";
-import { postRoutes, likeRoutes, confessionRoutes, timelineRoutes, voteRoutes, recommendRoutes, searchRoutes, followRoutes, questionRoutes, notificationRoutes, blockRoutes, ticketRoutes, adminRoutes, adminLogRoutes, permissionRoutes, uploadRoutes, imageRoutes, userRoutes, setupRoutes } from "../../routes";
+import { postRoutes, likeRoutes, confessionRoutes, timelineRoutes, voteRoutes, recommendRoutes, searchRoutes, followRoutes, questionRoutes, notificationRoutes, blockRoutes, ticketRoutes, adminRoutes, adminLogRoutes, permissionRoutes, uploadRoutes, imageRoutes, userRoutes, setupRoutes, checkinRoutes } from "../../routes";
 import { nowISO } from "../../utils/time";
 import { NOT_FOUND } from "../../utils/errors";
 import { getSiteConfig } from "../../db";
@@ -180,6 +180,9 @@ app.route("/api/image", imageRoutes);
 
 // 用户资料 / 帖子评论列表 / 账号设置
 app.route("/api/user", userRoutes);
+
+// 每日打卡（每日一签）
+app.route("/api/checkin", checkinRoutes);
 
 // ============================================================
 //  404 兜底

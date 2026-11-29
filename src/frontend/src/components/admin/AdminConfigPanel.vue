@@ -38,6 +38,20 @@ const DEFAULT_AUTO_BLOCK = {
   classNameFormat: "{grade}年级{class}班板块",
 };
 
+/** 首页广告位默认值（旧配置缺 homeAd 时初始化用，与后端兜底文案一致） */
+const DEFAULT_HOME_AD = {
+  enabled: true,
+  title: "广告位招租",
+  subtitle: "发工单联系管理员，把你的广告放上首页",
+  image: "",
+  link: "",
+  badge: "广告",
+} as const;
+
+/** 广告图上传状态 */
+const adUploading = ref(false);
+const adInput = ref<HTMLInputElement | null>(null);
+
 /** 规则测试学号 */
 const previewStudentId = ref("20240101");
 
@@ -182,6 +196,35 @@ function removeIcon(): void {
   showToast("已移除图标，保存后生效", "info");
 }
 
+/** 选择广告图（2:1）→ 校验 → 上传 → 回填预览 */
+async function onAdChange(event: Event): Promise<void> {
+  if (!form.value?.homeAd) return;
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+
+  if (!ICON_TYPES.includes(file.type)) {
+    showToast("仅支持 JPEG / PNG / WebP / GIF 图片", "error");
+    return;
+  }
+  if (file.size > MAX_IMAGE_SIZE) {
+    showToast("图片超过 2MB，请压缩后再上传", "error");
+    return;
+  }
+
+  adUploading.value = true;
+  try {
+    const { url } = await uploadImage(file);
+    form.value.homeAd.image = url;
+    showToast("广告图上传成功，保存后生效", "success");
+  } catch {
+    // uploadTo 已自动 Toast
+  } finally {
+    adUploading.value = false;
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = false;
@@ -196,6 +239,10 @@ async function load(): Promise<void> {
     // 兼容旧配置：缺 autoBlock 时初始化
     if (!form.value.autoBlock) {
       form.value.autoBlock = { ...DEFAULT_AUTO_BLOCK };
+    }
+    // 兼容旧配置：缺首页广告位时填默认（管理员点保存即写入 D1）
+    if (!form.value.homeAd) {
+      form.value.homeAd = { ...DEFAULT_HOME_AD };
     }
     // 兼容旧配置：缺类型基础分时用默认值（以前这些值是写死在后端的）
     if (!form.value.recommendTypeBonus) {
@@ -315,6 +362,123 @@ onMounted(load);
             <span class="mb-1 block text-xs text-ink-soft">归档天数</span>
             <input v-model.number="form.archiveDays" type="number" min="0" class="input-base w-full" />
           </label>
+        </div>
+
+        <!-- 首页广告位 -->
+        <div v-if="form.homeAd" class="card-base space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-ink-soft">首页广告位（左上角 2:1）</h3>
+            <label class="flex items-center gap-1.5 text-xs text-ink-soft">
+              <input v-model="form.homeAd.enabled" type="checkbox" />
+              显示
+            </label>
+          </div>
+
+          <!-- 所见即所得预览 -->
+          <div class="overflow-hidden rounded-lg border border-line">
+            <div class="relative" style="aspect-ratio: 2 / 1">
+              <img
+                v-if="form.homeAd.image"
+                :src="form.homeAd.image"
+                alt=""
+                class="absolute inset-0 h-full w-full object-cover"
+              />
+              <div
+                v-else
+                class="absolute inset-0"
+                style="background: linear-gradient(135deg, var(--c-primary), var(--c-accent))"
+              />
+              <div class="absolute inset-0 bg-black/35" />
+              <div class="relative flex h-full flex-col justify-between p-2.5">
+                <span
+                  v-if="form.homeAd.badge"
+                  class="self-start rounded bg-black/35 px-1.5 py-0.5 text-[10px] leading-none text-white"
+                >
+                  {{ form.homeAd.badge }}
+                </span>
+                <div class="min-w-0">
+                  <p class="truncate text-[13px] font-semibold leading-tight text-white">
+                    {{ form.homeAd.title || "（未填标题）" }}
+                  </p>
+                  <p
+                    v-if="form.homeAd.subtitle"
+                    class="mt-1 line-clamp-2 text-[10px] leading-snug text-white/85"
+                  >
+                    {{ form.homeAd.subtitle }}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input
+              ref="adInput"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              class="hidden"
+              @change="onAdChange"
+            />
+            <button
+              type="button"
+              class="btn-secondary flex-1 text-sm"
+              :disabled="adUploading"
+              @click="adInput?.click()"
+            >
+              {{ adUploading ? "上传中…" : form.homeAd.image ? "更换广告图" : "上传广告图" }}
+            </button>
+            <button
+              v-if="form.homeAd.image"
+              type="button"
+              class="text-xs text-red-500 hover:underline"
+              @click="form.homeAd.image = ''"
+            >
+              移除
+            </button>
+          </div>
+
+          <label class="block">
+            <span class="mb-1 block text-xs text-ink-soft">主标题</span>
+            <input
+              v-model="form.homeAd.title"
+              type="text"
+              maxlength="20"
+              class="input-base w-full"
+              placeholder="广告位招租"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs text-ink-soft">副标题</span>
+            <input
+              v-model="form.homeAd.subtitle"
+              type="text"
+              maxlength="40"
+              class="input-base w-full"
+              placeholder="发工单联系管理员，把你的广告放上首页"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs text-ink-soft">角标</span>
+            <input
+              v-model="form.homeAd.badge"
+              type="text"
+              maxlength="6"
+              class="input-base w-full"
+              placeholder="广告"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs text-ink-soft">跳转链接</span>
+            <input
+              v-model="form.homeAd.link"
+              type="text"
+              class="input-base w-full"
+              placeholder="留空则点击去发工单"
+            />
+          </label>
+          <p class="text-xs text-ink-soft">
+            图片按 2:1 铺满，建议 800×400；不传图则用主题色渐变。保存后首页立即生效。
+          </p>
         </div>
 
         <!-- 学号自动分板块与年级解析 -->

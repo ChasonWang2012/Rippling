@@ -86,7 +86,22 @@ export interface SiteConfigAutoBlock {
   classNameFormat: string;
 }
 
-/** 站点配置 */
+/** 首页横幅广告位（左上角 2:1） */
+export interface SiteConfigHomeAd {
+  /** 是否展示 */
+  enabled: boolean;
+  /** 主标题，如「广告位招租」 */
+  title: string;
+  /** 副标题，说明怎么上广告 */
+  subtitle: string;
+  /** 背景图 URL（2:1，建议 800×400；空串则用渐变底） */
+  image: string;
+  /** 点击跳转地址（空串则不可点） */
+  link: string;
+  /** 角标文案（如「广告」） */
+  badge: string;
+}
+
 /**
  * 登录墙档位
  *
@@ -107,6 +122,7 @@ export function loginWallOf(config: SiteConfig | null | undefined): LoginWallMod
   return normalizeLoginWall(config.loginWall);
 }
 
+/** 站点配置 */
 export interface SiteConfig {
   siteName: string;
   /** 站点图标（图片 URL，可为空串表示未设置） */
@@ -124,6 +140,8 @@ export interface SiteConfig {
   nameColors: SiteConfigNameColors;
   /** 学号自动分板块配置 */
   autoBlock?: SiteConfigAutoBlock;
+  /** 首页横幅广告位（旧配置可能没有，前端回退内置文案） */
+  homeAd?: SiteConfigHomeAd;
   /**
    * 登录墙档位（缺省 = hard）
    *
@@ -185,6 +203,8 @@ function isValidSiteConfig(config: unknown): config is SiteConfig {
     !!c.theme && typeof c.theme === "object" &&
     !!c.recommendWeights && typeof c.recommendWeights === "object" &&
     !!c.nameColors && typeof c.nameColors === "object" &&
+    // 可选字段：写了就必须是对象（内容容错，不让旧前端写坏整份配置）
+    (c.homeAd === undefined || (!!c.homeAd && typeof c.homeAd === "object")) &&
     // 可选字段，但写了就必须是三个合法值之一（写错别悄悄按 hard 处理掉）
     (c.loginWall === undefined ||
       c.loginWall === "none" ||

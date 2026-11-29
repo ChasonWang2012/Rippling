@@ -9,7 +9,7 @@
     - 顶部刷新按钮；右下角悬浮发帖按钮
 -->
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { useRouter } from "vue-router";
 import FeedItem from "../components/post/FeedItem.vue";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
@@ -18,6 +18,11 @@ import FeedSkeleton from "../components/common/FeedSkeleton.vue";
 import EmptyState from "../components/common/EmptyState.vue";
 import ErrorState from "../components/common/ErrorState.vue";
 import { getRecommendFeed } from "../api/recommend";
+import { getBootstrap } from "../api/bootstrap";
+import { getCheckin, doCheckin, type CheckinState } from "../api/checkin";
+import { showToast } from "../utils/toast";
+import { useThemeStore } from "../stores/theme";
+import type { SiteConfigHomeAd } from "../types";
 import { setTourFirstPostId } from "../utils/onboarding";
 import { readFeedSnapshot, writeFeedSnapshot } from "../utils/feedCache";
 import { useAuthStore } from "../stores/auth";
@@ -26,6 +31,102 @@ import type { PinnedItemInfo, RecommendItem } from "../types";
 const router = useRouter();
 // 快照要按人分开存，所以这里要拿到当前用户
 const auth = useAuthStore();
+// 每日一签：深色主题下「凶」的黑色要换成浅灰，否则看不见
+const theme = useThemeStore();
+
+// ------------------------------------------------------------
+//  首页横幅广告位
+// ------------------------------------------------------------
+
+/** 兜底文案（D1 里还没有 homeAd 字段时用） */
+const DEFAULT_AD: SiteConfigHomeAd = {
+  enabled: true,
+  title: "广告位招租",
+  subtitle: "发工单联系管理员，把你的广告放上首页",
+  image: "",
+  link: "",
+  badge: "广告",
+};
+
+const ad = ref<SiteConfigHomeAd>({ ...DEFAULT_AD });
+
+/** 读站点配置里的广告位（bootstrap 有内存缓存，不会多一次请求） */
+async function loadAd(): Promise<void> {
+  try {
+    const data = await getBootstrap();
+    const cfg = data.config?.homeAd;
+    if (cfg) ad.value = { ...DEFAULT_AD, ...cfg };
+  } catch {
+    // 配置拿不到就用兜底文案，不影响首页
+  }
+}
+
+/** 点广告：有链接就外跳，没链接就是「招租」→ 去发工单 */
+function onAdClick(): void {
+  if (ad.value.link) {
+    window.open(ad.value.link, "_blank", "noopener,noreferrer");
+    return;
+  }
+  router.push({ name: "ticket-create" });
+}
+
+// ------------------------------------------------------------
+//  每日打卡（每日一签）
+// ------------------------------------------------------------
+
+const checkin = ref<CheckinState | null>(null);
+const checkinLoading = ref(false);
+const checkinOpen = ref(false);
+
+/** 今日运势展示用颜色（凶：浅色主题纯黑，深色主题浅灰） */
+const fortuneColor = computed(() => {
+  const f = checkin.value?.fortune;
+  if (!f) return "var(--c-text)";
+  if (f.group === "bad") return theme.preset === "dark" ? "#D1D5DB" : "#111827";
+  if (f.group === "neutral") return "#16A34A";
+  return "#DC2626";
+});
+
+/** 加载今日运势（未登录不请求） */
+async function loadCheckin(): Promise<void> {
+  if (!auth.isLoggedIn) return;
+  try {
+    checkin.value = await getCheckin();
+  } catch {
+    // 运势是锦上添花，失败就不显示详情
+  }
+}
+
+/** 打开运势详情；未登录引导去登录 */
+function openCheckin(): void {
+  if (!auth.isLoggedIn) {
+    showToast("登录后才能打卡", "info");
+    router.push({ name: "login" });
+    return;
+  }
+  checkinOpen.value = true;
+  if (!checkin.value) void loadCheckin();
+}
+
+/** 打卡 */
+async function submitCheckin(): Promise<void> {
+  if (!auth.isLoggedIn) {
+    router.push({ name: "login" });
+    return;
+  }
+  if (checkinLoading.value) return;
+  checkinLoading.value = true;
+  try {
+    const res = await doCheckin();
+    checkin.value = res;
+    if (res.already) showToast("今天已经打过卡了", "info");
+    else showToast(`打卡成功，活跃度 +${res.gained}`, "success");
+  } catch {
+    // client 层已统一 Toast
+  } finally {
+    checkinLoading.value = false;
+  }
+}
 
 /** 已查看置顶 ID 的 localStorage 键 */
 const VIEWED_PINNED_KEY = "rippling.viewedPinned";
@@ -193,6 +294,10 @@ function setupObserver(): void {
 }
 
 onMounted(() => {
+  // 广告位与运势跟推荐流并行：互不阻塞
+  void loadAd();
+  void loadCheckin();
+
   // 有快照就先画出来（0 请求、0 等待），同时后台拉最新的一页
   const snapshot = readFeedSnapshot(auth.userId ?? null);
   if (snapshot) {
@@ -219,6 +324,73 @@ function goCreatePost(): void {
 
 <template>
   <div class="px-3 pb-24 pt-3">
+    <!-- 顶部：左上 2:1 横幅广告 + 右上每日打卡（两者等高） -->
+    <div class="mb-2 flex items-stretch gap-2">
+      <!-- 广告位：有图用图，没图用主题渐变；点「招租」直接去发工单 -->
+      <div
+        v-if="ad.enabled"
+        class="relative flex-1 cursor-pointer overflow-hidden rounded-xl border border-line"
+        style="aspect-ratio: 2 / 1"
+        role="button"
+        tabindex="0"
+        @click="onAdClick"
+        @keydown.enter="onAdClick"
+      >
+        <img
+          v-if="ad.image"
+          :src="ad.image"
+          alt=""
+          class="absolute inset-0 h-full w-full object-cover"
+          loading="lazy"
+        />
+        <div
+          v-else
+          class="absolute inset-0"
+          style="background: linear-gradient(135deg, var(--c-primary), var(--c-accent))"
+        />
+        <!-- 压一层暗色：保证任何底图上白字都读得清 -->
+        <div class="absolute inset-0 bg-black/35" />
+        <div class="relative flex h-full flex-col justify-between p-2.5">
+          <span
+            v-if="ad.badge"
+            class="self-start rounded bg-black/35 px-1.5 py-0.5 text-[10px] leading-none text-white"
+          >
+            {{ ad.badge }}
+          </span>
+          <div class="min-w-0">
+            <p class="truncate text-[13px] font-semibold leading-tight text-white">
+              {{ ad.title }}
+            </p>
+            <p v-if="ad.subtitle" class="mt-1 line-clamp-2 text-[10px] leading-snug text-white/85">
+              {{ ad.subtitle }}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 每日一签：与广告等高的小框 -->
+      <button
+        type="button"
+        class="flex shrink-0 flex-col items-center justify-between rounded-xl border border-line bg-surface px-1 py-2 text-center"
+        :class="ad.enabled ? 'w-[5.25rem]' : 'flex-1'"
+        @click="openCheckin"
+      >
+        <span class="text-[10px] text-ink-soft">每日一签</span>
+        <span class="text-[22px] font-bold leading-tight" :style="{ color: fortuneColor }">
+          {{ checkin ? checkin.fortune.levelName : "求签" }}
+        </span>
+        <span class="text-[10px] text-ink-soft">
+          {{ checkin ? `连签 ${checkin.streak} 天` : "点我看看" }}
+        </span>
+        <span
+          class="mt-1 w-full rounded-md py-1 text-[10px] font-medium"
+          :class="checkin?.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary text-white'"
+        >
+          {{ checkin?.checkedIn ? "已打卡" : auth.isLoggedIn ? "打卡 +2" : "登录打卡" }}
+        </span>
+      </button>
+    </div>
+
     <!-- 顶部工具行：刷新 -->
     <div class="mb-2 flex items-center justify-end">
       <button
@@ -297,5 +469,79 @@ function goCreatePost(): void {
     >
       <AppSvgIcon name="plusSquare" :size="22" />
     </button>
+
+    <!-- 每日一签详情（底部弹层，放在组件根级，避免被祖先 v-if 连坐） -->
+    <div
+      v-if="checkinOpen"
+      class="fixed inset-0 z-50 flex items-end bg-black/40"
+      @click.self="checkinOpen = false"
+    >
+      <div
+        class="mx-auto w-full max-w-app rounded-t-2xl bg-surface p-4"
+        style="padding-bottom: calc(1rem + env(safe-area-inset-bottom))"
+      >
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="font-semibold">每日一签</h3>
+          <span class="text-xs text-ink-soft">{{ checkin?.fortune.date ?? "" }}</span>
+        </div>
+
+        <template v-if="checkin">
+          <div class="text-center">
+            <p class="text-3xl font-bold" :style="{ color: fortuneColor }">
+              {{ checkin.fortune.levelName }}
+            </p>
+            <p class="mt-1 text-xs text-ink-soft">{{ checkin.fortune.comment }}</p>
+          </div>
+
+          <div class="mt-4 grid grid-cols-2 gap-2 text-left">
+            <div class="rounded-xl border border-line p-2.5">
+              <p class="mb-1.5 text-[11px] font-semibold text-accent">宜</p>
+              <p
+                v-for="(item, i) in checkin.fortune.yi"
+                :key="`yi-${i}`"
+                class="text-sm leading-relaxed"
+              >
+                {{ item }}
+              </p>
+            </div>
+            <div class="rounded-xl border border-line p-2.5">
+              <p class="mb-1.5 text-[11px] font-semibold text-ink-soft">忌</p>
+              <p
+                v-for="(item, i) in checkin.fortune.ji"
+                :key="`ji-${i}`"
+                class="text-sm leading-relaxed"
+              >
+                {{ item }}
+              </p>
+            </div>
+          </div>
+
+          <p class="mt-3 text-center text-[11px] text-ink-soft">
+            连续打卡 {{ checkin.streak }} 天 · 当前活跃度 {{ checkin.activityPoints }}
+          </p>
+
+          <button
+            type="button"
+            class="mt-3 w-full rounded-xl py-2.5 text-sm font-medium"
+            :class="checkin.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary text-white'"
+            :disabled="checkin.checkedIn || checkinLoading"
+            @click="submitCheckin"
+          >
+            {{
+              checkin.checkedIn
+                ? "今日已打卡"
+                : checkinLoading
+                  ? "打卡中…"
+                  : `打卡 +${checkin.reward} 活跃度`
+            }}
+          </button>
+        </template>
+        <p v-else class="py-8 text-center text-sm text-ink-soft">正在求签…</p>
+
+        <button type="button" class="btn-secondary mt-2 w-full" @click="checkinOpen = false">
+          关闭
+        </button>
+      </div>
+    </div>
   </div>
 </template>

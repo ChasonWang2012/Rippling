@@ -205,3 +205,12 @@ export {
   type PurchaseCode,
   type PurchaseResult,
 } from "./activity";
+
+// 每日打卡（每日一签）
+export {
+  CHECKIN_POINTS,
+  getCheckinState,
+  performCheckin,
+  type CheckinState,
+  type CheckinResult,
+} from "./checkin";
