@@ -21,6 +21,7 @@ import { getRecommendFeed } from "../api/recommend";
 import { getBootstrap } from "../api/bootstrap";
 import { getCheckin, doCheckin, type CheckinState } from "../api/checkin";
 import { showToast } from "../utils/toast";
+import { toCalendar } from "../utils/lunar";
 import { useThemeStore } from "../stores/theme";
 import type { SiteConfigHomeAd } from "../types";
 import { setTourFirstPostId } from "../utils/onboarding";
@@ -77,6 +78,29 @@ function onAdClick(): void {
 const checkin = ref<CheckinState | null>(null);
 const checkinLoading = ref(false);
 const checkinOpen = ref(false);
+
+/**
+ * 今天（按北京时间取）
+ *
+ * 服务端打卡日用的是 todayInChina()，这里跟着用 UTC+8，
+ * 避免非东八区设备出现「显示昨天、却提示今日已打卡」。
+ */
+function todayCN(): Date {
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .format(new Date())
+    .split("-")
+    .map(Number);
+  return new Date(y, m - 1, d);
+}
+
+const todayDate = ref(todayCN());
+/** 日历信息：公历 + 星期 + 农历（日历样式展示用） */
+const today = computed(() => toCalendar(todayDate.value));
 
 /** 今日运势展示用颜色（凶：浅色主题纯黑，深色主题浅灰） */
 const fortuneColor = computed(() => {
@@ -367,15 +391,21 @@ function goCreatePost(): void {
         </div>
       </div>
 
-      <!-- 每日一签：与广告等高的小框 -->
+      <!-- 每日一签：日历样式（公历 + 农历 + 今日吉凶） -->
       <button
         type="button"
-        class="flex min-w-0 flex-col items-center justify-between rounded-xl border border-line bg-surface px-1 py-1.5 text-center"
+        class="flex min-w-0 flex-col items-center justify-between overflow-hidden rounded-xl border border-line bg-surface px-1 py-1.5 text-center"
         :class="ad.enabled ? 'flex-1' : 'aspect-square w-[6rem] shrink-0'"
         @click="openCheckin"
       >
-        <span class="text-[10px] leading-none text-ink-soft">每日一签</span>
-        <span class="text-xl font-bold leading-none" :style="{ color: fortuneColor }">
+        <!-- 公历：11/29 周日 -->
+        <span class="text-[10px] font-medium leading-none text-ink">
+          {{ today.shortDate }} {{ today.week }}
+        </span>
+        <!-- 农历：十月廿一 -->
+        <span class="text-[10px] leading-none text-ink-soft">{{ today.lunarText }}</span>
+        <!-- 今日吉凶 -->
+        <span class="text-[30px] font-bold leading-none" :style="{ color: fortuneColor }">
           {{ checkin?.fortune ? checkin.fortune.levelName : "？" }}
         </span>
         <span
@@ -476,9 +506,21 @@ function goCreatePost(): void {
         class="mx-auto w-full max-w-app rounded-t-2xl bg-surface p-4"
         style="padding-bottom: calc(1rem + env(safe-area-inset-bottom))"
       >
-        <div class="mb-3 flex items-center justify-between">
-          <h3 class="font-semibold">每日一签</h3>
-          <span class="text-xs text-ink-soft">{{ checkin?.fortune?.date ?? "" }}</span>
+        <div class="mb-3 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="font-semibold">每日一签</h3>
+            <p class="mt-0.5 text-[11px] leading-relaxed text-ink-soft">
+              {{ today.fullDate }} {{ today.week }} · 农历{{ today.lunarText }}
+              <br />
+              {{ today.lunarYear }}
+            </p>
+          </div>
+          <span
+            class="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+            :class="checkin?.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary/10 text-primary'"
+          >
+            {{ checkin?.checkedIn ? "已打卡" : "未打卡" }}
+          </span>
         </div>
 
         <template v-if="checkin">
