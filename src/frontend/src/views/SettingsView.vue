@@ -959,39 +959,39 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
         关闭
       </button>
     </div>
+  </div>
 
-    <!-- 注销账号确认弹窗（不可逆操作，必须输密码） -->
-    <div
-      v-show="showDeleteDialog"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-6"
-      @click.self="showDeleteDialog = false"
-    >
-      <div class="w-full max-w-sm rounded-2xl border border-line bg-surface p-5">
-        <h3 class="mb-2 font-semibold text-ink">确定注销账号？</h3>
-        <p class="mb-4 text-sm leading-relaxed text-ink-soft">
-          注销后无法恢复：登录凭据、设备记录、通知和邮箱绑定会被删除，<b>学号与邮箱立即释放</b>给其他同学使用。
-          你发布过的帖子会保留，作者显示为「已注销用户」。
-        </p>
-        <input
-          v-model="deletePassword"
-          type="password"
-          class="input-base mb-3"
-          placeholder="输入登录密码以确认"
-          autocomplete="current-password"
-        />
-        <div class="flex gap-2">
-          <button type="button" class="btn-secondary flex-1" @click="showDeleteDialog = false">
-            取消
-          </button>
-          <button
-            type="button"
-            class="btn-secondary flex-1 text-red-500"
-            :disabled="deleting"
-            @click="confirmDeleteAccount"
-          >
-            {{ deleting ? "注销中…" : "确认注销" }}
-          </button>
-        </div>
+  <!-- 注销账号确认弹窗（不可逆操作，必须输密码） -->
+  <div
+    v-show="showDeleteDialog"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-6"
+    @click.self="showDeleteDialog = false"
+  >
+    <div class="w-full max-w-sm rounded-2xl border border-line bg-surface p-5">
+      <h3 class="mb-2 font-semibold text-ink">确定注销账号？</h3>
+      <p class="mb-4 text-sm leading-relaxed text-ink-soft">
+        注销后无法恢复：登录凭据、设备记录、通知和邮箱绑定会被删除，<b>学号与邮箱立即释放</b>给其他同学使用。
+        你发布过的帖子会保留，作者显示为「已注销用户」。
+      </p>
+      <input
+        v-model="deletePassword"
+        type="password"
+        class="input-base mb-3"
+        placeholder="输入登录密码以确认"
+        autocomplete="current-password"
+      />
+      <div class="flex gap-2">
+        <button type="button" class="btn-secondary flex-1" @click="showDeleteDialog = false">
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn-secondary flex-1 text-red-500"
+          :disabled="deleting"
+          @click="confirmDeleteAccount"
+        >
+          {{ deleting ? "注销中…" : "确认注销" }}
+        </button>
       </div>
     </div>
   </div>
