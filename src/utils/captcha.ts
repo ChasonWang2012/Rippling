@@ -334,12 +334,12 @@ export async function signCaptcha(
   secret: string,
   ttlSec = 300
 ): Promise<string> {
+  // payload 里只放过期时间：答案不进 token，否则前端 base64 一解码就能自问自答
   const payload = toBase64Url(
-    new TextEncoder().encode(
-      JSON.stringify({ c: code.toUpperCase(), e: Date.now() + ttlSec * 1000 })
-    )
+    new TextEncoder().encode(JSON.stringify({ e: Date.now() + ttlSec * 1000 }))
   );
-  const signature = await hmacSign(secret, payload);
+  // 答案参与签名：服务端用「用户输入 + payload」重算，对不上就是错
+  const signature = await hmacSign(secret, `${code.toUpperCase()}|${payload}`);
   return `${payload}.${signature}`;
 }
 
@@ -355,17 +355,18 @@ export async function verifyCaptcha(
 
   const payload = token.slice(0, dot);
   const signature = token.slice(dot + 1);
-  const expected = await hmacSign(secret, payload);
-  if (expected !== signature) return false;
 
+  // 1. 先验时效（payload 只有过期时间，不含答案）
   try {
     const data = JSON.parse(
       new TextDecoder().decode(fromBase64Url(payload))
-    ) as { c?: string; e?: number };
+    ) as { e?: number };
     if (typeof data.e !== "number" || Date.now() > data.e) return false;
-    if (typeof data.c !== "string") return false;
-    return data.c === answer.trim().toUpperCase();
   } catch {
     return false;
   }
+
+  // 2. 用「用户输入 + payload」重算签名，等于才放行
+  const expected = await hmacSign(secret, `${answer.trim().toUpperCase()}|${payload}`);
+  return expected === signature;
 }

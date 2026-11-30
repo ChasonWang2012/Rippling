@@ -84,6 +84,10 @@ export interface SignInInput {
   /** 学号（注册时即学号） */
   email: string;
   password: string;
+  /** 图形验证码 token（GET /api/captcha/image） */
+  captchaToken: string;
+  /** 用户输入的验证码字母 */
+  captchaAnswer: string;
 }
 
 /** 注册输入 */
@@ -179,7 +183,12 @@ export async function getRegisterQuestions(): Promise<RegisterQuestionItem[]> {
 export async function signIn(input: SignInInput): Promise<SessionInfo> {
   try {
     return await requestRaw<SessionInfo>("/api/auth/sign-in/email", "POST", {
-      body: { email: toStudentEmail(input.email), password: input.password },
+      body: {
+        email: toStudentEmail(input.email),
+        password: input.password,
+        captchaToken: input.captchaToken,
+        captchaAnswer: input.captchaAnswer,
+      },
     });
   } catch (error) {
     throw translateAuthError(error);

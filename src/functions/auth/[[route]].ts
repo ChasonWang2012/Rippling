@@ -445,6 +445,52 @@ export async function handleAuthRequest(
   }
 
   // ----------------------------------------------------------
+  //  登录：强制图形验证码（在 Better Auth 处理前拦截）
+  //
+  //  固定用自建图片码，不跟随全站的 Turnstile 开关 ——
+  //  登录页只有账号密码两栏，加勾选组件反而要多一跳。
+  //  失败直接 400，凭据不会被送到 Better Auth。
+  // ----------------------------------------------------------
+  if (isSignIn && request.method === "POST") {
+    const body = (await request.clone().json().catch(() => null)) as
+      | Record<string, unknown>
+      | null;
+    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+
+    // 顺带挡住密码爆破：同 IP 每分钟最多 10 次登录尝试
+    const loginRate = checkRateLimit(ip, "login", 60, 10);
+    if (loginRate.limited) {
+      return jsonResponse(
+        429,
+        {
+          success: false,
+          error: { code: "RATE_LIMITED", message: "尝试太频繁了，请一分钟后再试" },
+          retryAfter: loginRate.retryAfter,
+        },
+        { "Retry-After": String(loginRate.retryAfter) }
+      );
+    }
+
+    const secret = env.ENCRYPTION_KEY;
+    if (secret) {
+      const ok = await verifyCaptcha(
+        (body?.captchaToken as string) ?? "",
+        (body?.captchaAnswer as string) ?? "",
+        secret
+      );
+      if (!ok) {
+        return jsonResponse(400, {
+          success: false,
+          error: {
+            code: "CAPTCHA_INVALID",
+            message: "图形验证码不正确或已过期，请重新输入",
+          },
+        });
+      }
+    }
+  }
+
+  // ----------------------------------------------------------
   //  注册：前置验证（在 Better Auth 处理前拦截）
   // ----------------------------------------------------------
   if (isSignUp) {

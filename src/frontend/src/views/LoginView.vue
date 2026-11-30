@@ -13,6 +13,7 @@ import { useThemeStore } from "../stores/theme";
 import { useNotificationStore } from "../stores/notification";
 import { clearPermissionCache } from "../utils/myPermissions";
 import { showToast } from "../utils/toast";
+import ImageCaptcha from "../components/common/ImageCaptcha.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -24,6 +25,11 @@ const studentId = ref("");
 const password = ref("");
 const submitting = ref(false);
 
+/** 图形验证码（登录必须过，服务端强校验） */
+const captchaEl = ref<InstanceType<typeof ImageCaptcha> | null>(null);
+const captchaAnswer = ref("");
+const captchaToken = ref("");
+
 /** 提交登录 */
 async function handleSubmit(): Promise<void> {
   if (submitting.value) return;
@@ -31,10 +37,19 @@ async function handleSubmit(): Promise<void> {
     showToast("请输入学号和密码", "error");
     return;
   }
+  if (!captchaToken.value || !captchaAnswer.value.trim()) {
+    showToast("请先输入图形验证码", "info");
+    return;
+  }
 
   submitting.value = true;
   try {
-    await signIn({ email: studentId.value.trim(), password: password.value });
+    await signIn({
+      email: studentId.value.trim(),
+      password: password.value,
+      captchaToken: captchaToken.value,
+      captchaAnswer: captchaAnswer.value.trim(),
+    });
     await auth.fetchSession();
     // 登录后清权限缓存：若此前以游客身份访问过站点（缓存权限 "0"），
     // 不清除会导致管理面板等按权限显隐的入口在本次会话内一直不显示。
@@ -48,6 +63,8 @@ async function handleSubmit(): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : "登录失败";
     showToast(message, "error");
+    // 验证码一次性，失败就换一张（密码错误时也让用户省一步）
+    captchaEl.value?.refresh();
   } finally {
     submitting.value = false;
   }
@@ -93,7 +110,22 @@ async function handleSubmit(): Promise<void> {
         />
       </div>
 
-      <button type="submit" class="btn-primary w-full" :disabled="submitting">
+      <!-- 图形验证码 -->
+      <div>
+        <label class="mb-1 block text-sm text-ink-soft">图形验证码</label>
+        <ImageCaptcha
+          ref="captchaEl"
+          v-model="captchaAnswer"
+          force
+          @update:token="captchaToken = $event"
+        />
+      </div>
+
+      <button
+        type="submit"
+        class="btn-primary w-full"
+        :disabled="submitting"
+      >
         {{ submitting ? "登录中…" : "登录" }}
       </button>
     </form>

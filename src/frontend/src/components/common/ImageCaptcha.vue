@@ -13,10 +13,20 @@ import { onMounted, ref } from "vue";
 import { getImageCaptcha } from "../../api/captcha";
 import { useAuthStore } from "../../stores/auth";
 
-defineProps<{
-  /** v-model：用户输入的字母 */
-  modelValue: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** v-model：用户输入的字母 */
+    modelValue: string;
+    /**
+     * 游客也要加载（登录页用）
+     *
+     * 注册/发帖场景下游客不请求，避免 401 被踢；但登录页本身
+     * 就是未登录状态，必须能取到图。
+     */
+    force?: boolean;
+  }>(),
+  { force: false }
+);
 
 const emit = defineEmits<{
   "update:modelValue": [value: string];
@@ -32,7 +42,7 @@ const failed = ref(false);
 /** 重新取一张（同时清空输入与旧 token） */
 async function refresh(): Promise<void> {
   // 游客不请求：那里会 401，进而被踢去登录页（软墙下看帖不该被踢）
-  if (!auth.isLoggedIn) return;
+  if (!auth.isLoggedIn && !props.force) return;
   if (loading.value) return;
   loading.value = true;
   failed.value = false;
@@ -50,14 +60,16 @@ async function refresh(): Promise<void> {
 }
 
 onMounted(() => {
-  if (auth.isLoggedIn) void refresh();
+  if (auth.isLoggedIn || props.force) void refresh();
 });
 
 defineExpose({ refresh });
 </script>
 
 <template>
-  <div v-if="!auth.isLoggedIn" class="text-[11px] text-ink-soft">登录后填写验证码</div>
+  <div v-if="!auth.isLoggedIn && !force" class="text-[11px] text-ink-soft">
+    登录后填写验证码
+  </div>
   <div v-else class="flex flex-wrap items-center gap-2">
     <input
       :value="modelValue"

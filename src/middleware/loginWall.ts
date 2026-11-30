@@ -40,6 +40,7 @@ const ALWAYS_PUBLIC = [
   "/api/health",
   "/api/image", // 图片是随机 UUID 的 key，公开不泄露内容；软墙下帖子配图要用
   "/api/permissions/me", // 游客返回 "0"，没有信息量
+  "/api/captcha", // 登录页自身要取图形验证码：未登录状态下必须能拿图
 ];
 
 /**
