@@ -12,6 +12,13 @@ import type { SiteConfigHomeAd, SiteConfigHomeAdSlide } from "../../types";
 
 const props = defineProps<{
   ad: SiteConfigHomeAd;
+  /**
+   * 撑满父容器（首页首排 3:1 布局里用）
+   *
+   * 为 true 时不自己设 aspect-ratio，高度由父容器决定 ——
+   * 父容器 3:1、本组件占 2/3 宽，于是恰好是 2:1。
+   */
+  fill?: boolean;
 }>();
 
 const router = useRouter();
@@ -79,10 +86,11 @@ watch(
 </script>
 
 <template>
-  <!-- 3:1 横幅：手机上约 117px 高，不抢首屏 -->
+  <!-- 默认 3:1 横幅；fill 时高度交给父容器（首排 2:1 广告用） -->
   <div
     class="relative w-full overflow-hidden rounded-xl border border-line bg-page"
-    style="aspect-ratio: 3 / 1"
+    :class="fill ? 'h-full' : ''"
+    :style="fill ? undefined : 'aspect-ratio: 3 / 1'"
   >
     <div
       v-for="(s, i) in slides"

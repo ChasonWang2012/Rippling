@@ -49,6 +49,8 @@ export interface CheckinState {
   pointsAwarded: number;
   /** 当前可用活跃度 */
   activityPoints: number;
+  /** 用户已购买的颜色档位 0-4（前端算名字色兜底用） */
+  colorTier: number;
 }
 
 /** 昨天（YYYY-MM-DD） */
@@ -104,6 +106,7 @@ export async function getCheckinState(
       streak: row.streak,
       pointsAwarded: row.pointsAwarded,
       activityPoints: info.activityPoints,
+      colorTier: info.colorTier,
     };
   }
 
@@ -119,6 +122,7 @@ export async function getCheckinState(
     streak: (yRow?.streak ?? 0) + 1,
     pointsAwarded: 0,
     activityPoints: info.activityPoints,
+    colorTier: info.colorTier,
   };
 }
 
@@ -151,6 +155,7 @@ export async function performCheckin(
       streak: existing.streak,
       pointsAwarded: existing.pointsAwarded,
       activityPoints: info.activityPoints,
+      colorTier: info.colorTier,
       already: true,
       gained: 0,
     };
@@ -178,10 +183,11 @@ export async function performCheckin(
       today,
       fortune.tier,
       fortune.levelKey,
-      fortune.yi[0],
-      fortune.yi[1],
-      fortune.ji[0],
-      fortune.ji[1],
+      // 库里只存主词：yi/ji 现在是 { name, tip } 对象，直接 bind 会被 D1 拒绝
+      fortune.yi[0].name,
+      fortune.yi[1].name,
+      fortune.ji[0].name,
+      fortune.ji[1].name,
       streak,
       CHECKIN_POINTS,
       nowISO()
@@ -204,6 +210,7 @@ export async function performCheckin(
     streak,
     pointsAwarded: CHECKIN_POINTS,
     activityPoints: info.activityPoints,
+    colorTier: info.colorTier,
     already: false,
     gained: CHECKIN_POINTS,
   };

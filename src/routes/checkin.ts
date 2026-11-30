@@ -13,11 +13,33 @@ import type { CloudflareEnv } from "../auth";
 import type { AppContextVars } from "../middleware/auth";
 import { getCheckinState, performCheckin, CHECKIN_POINTS } from "../db";
 import { checkRateLimit } from "../utils/rate-limit";
+import { computeNameColor, loadNameColors } from "../utils/userLevel";
 import { UNAUTHORIZED, RATE_LIMITED, INTERNAL_ERROR } from "../utils/errors";
 
 type E = { Bindings: CloudflareEnv; Variables: AppContextVars };
 
 const checkinRoutes = new Hono<E>();
+
+/**
+ * 计算当前用户的展示名颜色
+ *
+ * 与管理面板 / 帖子作者用的是同一套规则：
+ * 管理员及以上固定紫色，普通用户按已购买档位（灰/蓝/绿/橙/红）。
+ * 失败不影响打卡，退回档位色。
+ */
+async function resolveNameColor(
+  db: D1Database,
+  user: { permissions: bigint },
+  colorTier: number
+): Promise<string> {
+  try {
+    const palette = await loadNameColors(db);
+    return computeNameColor(user.permissions, palette, false, colorTier);
+  } catch (err) {
+    console.error("[checkin] 名字颜色计算失败:", err);
+    return "#64748B";
+  }
+}
 
 // ------------------------------------------------------------
 //  GET / — 今日运势 + 是否已打卡
@@ -34,7 +56,8 @@ checkinRoutes.get("/", async (c) => {
 
   try {
     const state = await getCheckinState(c.env.DB, user.id);
-    return c.json({ success: true, data: { ...state, reward: CHECKIN_POINTS } });
+    const nameColor = await resolveNameColor(c.env.DB, user, state.colorTier);
+    return c.json({ success: true, data: { ...state, reward: CHECKIN_POINTS, nameColor } });
   } catch (err) {
     console.error("[checkin] 查询失败:", err);
     return c.json(
@@ -68,7 +91,8 @@ checkinRoutes.post("/", async (c) => {
 
   try {
     const result = await performCheckin(c.env.DB, user.id);
-    return c.json({ success: true, data: { ...result, reward: CHECKIN_POINTS } });
+    const nameColor = await resolveNameColor(c.env.DB, user, result.colorTier);
+    return c.json({ success: true, data: { ...result, reward: CHECKIN_POINTS, nameColor } });
   } catch (err) {
     console.error("[checkin] 打卡失败:", err);
     return c.json(

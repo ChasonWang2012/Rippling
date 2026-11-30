@@ -39,8 +39,12 @@ export interface CheckinState {
   streak: number;
   pointsAwarded: number;
   activityPoints: number;
+  /** 已购买的颜色档位 0-4 */
+  colorTier: number;
   /** 每日打卡奖励分值 */
   reward: number;
+  /** 当前用户展示名颜色（管理员紫，普通用户按档位） */
+  nameColor: string;
 }
 
 /** 打卡结果（多一个 already / gained） */

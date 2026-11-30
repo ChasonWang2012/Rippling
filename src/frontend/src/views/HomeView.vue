@@ -135,6 +135,23 @@ async function submitCheckin(): Promise<void> {
   }
 }
 
+/** 打卡框里的用户名颜色：服务端按角色 / 已购档位算好（管理员紫、普通用户灰蓝绿橙红） */
+const nameColor = computed(() => checkin.value?.nameColor ?? "var(--c-primary)");
+
+/** 点打卡框：未登录去登录，已打卡只提示，否则直接打卡 */
+function onCheckinCard(): void {
+  if (!auth.isLoggedIn) {
+    router.push({ name: "login" });
+    return;
+  }
+  if (checkinLoading.value) return;
+  if (checkin.value?.checkedIn) {
+    showToast("今天已经打过卡了", "info");
+    return;
+  }
+  void submitCheckin();
+}
+
 /** 已查看置顶 ID 的 localStorage 键 */
 const VIEWED_PINNED_KEY = "rippling.viewedPinned";
 
@@ -331,81 +348,121 @@ function goCreatePost(): void {
 
 <template>
   <div class="px-3 pb-24 pt-3">
-    <!-- 广告轮播（整宽 3:1，参考洛谷首页 banner） -->
-    <AdCarousel v-if="ad.enabled" :ad="ad" />
+    <!-- 首排：左广告 2:1 + 右打卡 1:1，整排 3:1 占满一行 -->
+    <div
+      class="flex items-stretch gap-2"
+      :style="ad.enabled ? 'aspect-ratio: 3 / 1' : undefined"
+    >
+      <AdCarousel v-if="ad.enabled" :ad="ad" fill class="min-w-0 flex-[2]" />
 
-    <!-- 今日运势：参考洛谷「每日一签」，打卡后揭晓 -->
-    <section class="mt-2 rounded-xl border border-line bg-surface px-3 py-2.5">
-      <div class="flex items-start justify-between gap-2">
-        <h2 class="min-w-0 truncate text-sm font-semibold leading-tight">
-          <span class="text-primary">{{ auth.username ?? "我" }}</span>
-          <span class="text-ink-soft"> 的运势</span>
-        </h2>
-        <span class="shrink-0 text-[10px] leading-relaxed text-ink-soft">
-          {{ today.shortDate }} {{ today.week }} · {{ today.lunarText }}
+      <!-- 打卡框：1:1（用户名 / 日期 / 农历 / 吉凶 / 打卡） -->
+      <button
+        type="button"
+        class="flex min-w-0 flex-col items-center justify-between overflow-hidden rounded-xl border border-line bg-surface px-1 py-1.5 text-center transition-colors active:bg-page"
+        :class="ad.enabled ? 'flex-1' : 'aspect-square w-[6.5rem] shrink-0'"
+        @click="onCheckinCard"
+      >
+        <span
+          class="w-full truncate text-[10px] font-semibold leading-tight"
+          :style="{ color: auth.isLoggedIn ? nameColor : 'var(--c-text-soft)' }"
+        >
+          {{ auth.isLoggedIn ? (auth.username ?? "我") : "未登录" }}
         </span>
-      </div>
-
-      <!-- 未打卡：签文不揭晓 -->
-      <div v-if="!checkin?.fortune" class="py-3 text-center">
-        <p class="text-3xl font-bold leading-none text-ink-soft">？</p>
-        <p class="mt-2 text-[11px] leading-relaxed text-ink-soft">
-          今日签文还没揭晓，打卡后立刻查看
-        </p>
-        <button
-          type="button"
-          class="mt-2.5 rounded-full bg-primary px-5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
-          :disabled="checkinLoading"
-          @click="submitCheckin"
+        <span class="text-[9px] leading-none text-ink-soft">
+          {{ today.shortDate }} {{ today.week }}
+        </span>
+        <span class="text-[9px] leading-none text-ink-soft">{{ today.lunarText }}</span>
+        <span class="text-[22px] font-bold leading-none" :style="{ color: fortuneColor }">
+          {{ checkin?.fortune ? checkin.fortune.levelName : "？" }}
+        </span>
+        <span
+          class="w-full rounded-md py-0.5 text-[9px] font-medium leading-tight"
+          :class="checkin?.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary text-white'"
         >
           {{
             checkinLoading
               ? "打卡中…"
-              : auth.isLoggedIn
-                ? `打卡 +${checkin?.reward ?? 2} 活跃度`
-                : "登录后打卡"
+              : checkin?.checkedIn
+                ? "已打卡"
+                : auth.isLoggedIn
+                  ? `打卡 +${checkin?.reward ?? 2}`
+                  : "登录打卡"
           }}
-        </button>
+        </span>
+      </button>
+    </div>
+
+    <!-- 今日运势详情：打卡后揭晓（宜忌 + 连签） -->
+    <section
+      v-if="checkin?.fortune"
+      class="mt-2 rounded-xl border border-line bg-surface px-3 py-2.5"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold leading-tight">今日运势</h2>
+        <span class="shrink-0 text-[10px] leading-relaxed text-ink-soft">
+          {{ today.fullDate }} {{ today.week }} · 农历{{ today.lunarText }}
+        </span>
       </div>
 
-      <!-- 已揭晓 -->
-      <template v-else>
-        <p
-          class="mt-1.5 text-center text-xl font-bold leading-none"
-          :style="{ color: fortuneColor }"
-        >
-          § {{ checkin.fortune.levelName }} §
-        </p>
-        <p class="mt-1 text-center text-[11px] leading-relaxed text-ink-soft">
-          {{ checkin.fortune.comment }}
-        </p>
+      <p
+        class="mt-1.5 text-center text-xl font-bold leading-none"
+        :style="{ color: fortuneColor }"
+      >
+        § {{ checkin.fortune.levelName }} §
+      </p>
+      <p class="mt-1 text-center text-[11px] leading-relaxed text-ink-soft">
+        {{ checkin.fortune.comment }}
+      </p>
 
-        <!-- 两宜两忌：左红右素，每条带一句点评 -->
-        <div class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-left">
-          <div class="min-w-0 space-y-1.5">
-            <p v-for="item in checkin.fortune.yi" :key="`yi-${item.name}`" class="leading-tight">
-              <span class="text-xs font-semibold text-[#DC2626]">宜：</span>
-              <span class="text-[13px] font-medium">{{ item.name }}</span>
-              <br />
-              <span class="text-[11px] text-ink-soft">{{ item.tip }}</span>
-            </p>
-          </div>
-          <div class="min-w-0 space-y-1.5">
-            <p v-for="item in checkin.fortune.ji" :key="`ji-${item.name}`" class="leading-tight">
-              <span class="text-xs font-semibold text-ink-soft">忌：</span>
-              <span class="text-[13px] font-medium">{{ item.name }}</span>
-              <br />
-              <span class="text-[11px] text-ink-soft">{{ item.tip }}</span>
-            </p>
-          </div>
+      <!-- 两宜两忌：左红右素，每条带一句点评 -->
+      <div class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-left">
+        <div class="min-w-0 space-y-1.5">
+          <p v-for="item in checkin.fortune.yi" :key="`yi-${item.name}`" class="leading-tight">
+            <span class="text-xs font-semibold text-[#DC2626]">宜：</span>
+            <span class="text-[13px] font-medium">{{ item.name }}</span>
+            <br />
+            <span class="text-[11px] text-ink-soft">{{ item.tip }}</span>
+          </p>
         </div>
+        <div class="min-w-0 space-y-1.5">
+          <p v-for="item in checkin.fortune.ji" :key="`ji-${item.name}`" class="leading-tight">
+            <span class="text-xs font-semibold text-ink-soft">忌：</span>
+            <span class="text-[13px] font-medium">{{ item.name }}</span>
+            <br />
+            <span class="text-[11px] text-ink-soft">{{ item.tip }}</span>
+          </p>
+        </div>
+      </div>
 
-        <p class="mt-2.5 text-center text-[11px] leading-relaxed text-ink-soft">
-          你已经在{{ siteName }}连续打卡了
-          <strong class="text-ink">{{ checkin.streak }}</strong> 天
-          <span v-if="checkin.pointsAwarded > 0"> · 今日活跃度 +{{ checkin.pointsAwarded }}</span>
-        </p>
-      </template>
+      <p class="mt-2.5 text-center text-[11px] leading-relaxed text-ink-soft">
+        你已经在{{ siteName }}连续打卡了
+        <strong class="text-ink">{{ checkin.streak }}</strong> 天
+        <span v-if="checkin.pointsAwarded > 0"> · 今日活跃度 +{{ checkin.pointsAwarded }}</span>
+      </p>
+    </section>
+
+    <!-- 未打卡：引导（点右上角日历也能打） -->
+    <section
+      v-else
+      class="mt-2 rounded-xl border border-line bg-surface px-3 py-3 text-center"
+    >
+      <p class="text-[11px] leading-relaxed text-ink-soft">
+        今日签文还没揭晓，打卡后立刻查看宜忌
+      </p>
+      <button
+        type="button"
+        class="mt-2 rounded-full bg-primary px-5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+        :disabled="checkinLoading"
+        @click="submitCheckin"
+      >
+        {{
+          checkinLoading
+            ? "打卡中…"
+            : auth.isLoggedIn
+              ? `打卡 +${checkin?.reward ?? 2} 活跃度`
+              : "登录后打卡"
+        }}
+      </button>
     </section>
 
     <!-- 顶部工具行：刷新 -->
