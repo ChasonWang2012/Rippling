@@ -9,6 +9,12 @@ import { apiGet, apiPost } from "./client";
 /** 运势分组：凶 / 中平 / 吉 */
 export type FortuneGroup = "bad" | "neutral" | "good";
 
+/** 一条宜 / 忌（主词 + 点评） */
+export interface FortuneItem {
+  name: string;
+  tip: string;
+}
+
 /** 今日运势 */
 export interface DailyFortune {
   date: string;
@@ -19,9 +25,9 @@ export interface DailyFortune {
   color: string;
   comment: string;
   /** 两条宜 */
-  yi: string[];
+  yi: FortuneItem[];
   /** 两忌 */
-  ji: string[];
+  ji: FortuneItem[];
 }
 
 /** 打卡状态 */

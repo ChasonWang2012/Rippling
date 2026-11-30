@@ -601,9 +601,25 @@ export interface SiteConfigTypeBonus {
 }
 
 /** 首页横幅广告位（左上角 2:1） */
+/** 轮播中的一张广告 */
+export interface SiteConfigHomeAdSlide {
+  /** 图片 URL（空串用渐变底） */
+  image: string;
+  /** 点击跳转地址（空串不可点） */
+  link: string;
+  /** 主标题 */
+  title: string;
+  /** 副标题 */
+  subtitle: string;
+  /** 角标文案 */
+  badge: string;
+}
+
 export interface SiteConfigHomeAd {
   /** 是否展示 */
   enabled: boolean;
+  /** 轮播图列表（有多张时自动轮播；为空则用下面的单张字段） */
+  slides?: SiteConfigHomeAdSlide[];
   /** 主标题 */
   title: string;
   /** 副标题 */

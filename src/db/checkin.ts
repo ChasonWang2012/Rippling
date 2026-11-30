@@ -7,7 +7,14 @@
  */
 
 import { ACTIVITY_POINTS, addActivityPoints, getActivityInfo, todayInChina } from "./activity";
-import { drawFortune, type DailyFortune } from "../utils/fortune";
+import {
+  drawFortune,
+  findFortuneItem,
+  findFortuneLevel,
+  JI_POOL,
+  YI_POOL,
+  type DailyFortune,
+} from "../utils/fortune";
 import { generateUUID } from "../utils/uuid";
 import { nowISO } from "../utils/time";
 
@@ -54,13 +61,18 @@ function yesterdayOf(date: string): string {
 /** 行 → 运势结构（用库里存的宜/忌，词库改动不影响历史） */
 function rowToFortune(row: CheckinRow): DailyFortune {
   const drawn = drawFortune(row.userId, row.checkinDate);
+  const level = findFortuneLevel(row.fortuneKey);
   return {
     ...drawn,
     // 以库里的档位与文案为准
     tier: row.fortuneTier,
     levelKey: row.fortuneKey,
-    yi: [row.yi1, row.yi2],
-    ji: [row.ji1, row.ji2],
+    levelName: level?.name ?? drawn.levelName,
+    group: level?.group ?? drawn.group,
+    comment: level?.comment ?? drawn.comment,
+    // 库里只存主词，点评按词库补回
+    yi: [row.yi1, row.yi2].map((n) => findFortuneItem(n, YI_POOL)),
+    ji: [row.ji1, row.ji2].map((n) => findFortuneItem(n, JI_POOL)),
   };
 }
 

@@ -13,6 +13,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { useRouter } from "vue-router";
 import FeedItem from "../components/post/FeedItem.vue";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
+import AdCarousel from "../components/home/AdCarousel.vue";
 import Collapse from "../components/common/Collapse.vue";
 import FeedSkeleton from "../components/common/FeedSkeleton.vue";
 import EmptyState from "../components/common/EmptyState.vue";
@@ -50,25 +51,19 @@ const DEFAULT_AD: SiteConfigHomeAd = {
 };
 
 const ad = ref<SiteConfigHomeAd>({ ...DEFAULT_AD });
+/** 站点名（运势卡里「你已经在 XX 连续打卡了 N 天」） */
+const siteName = ref("本站");
 
-/** 读站点配置里的广告位（bootstrap 有内存缓存，不会多一次请求） */
+/** 读站点配置（bootstrap 有内存缓存，不会多一次请求） */
 async function loadAd(): Promise<void> {
   try {
     const data = await getBootstrap();
+    if (data.config?.siteName) siteName.value = data.config.siteName;
     const cfg = data.config?.homeAd;
     if (cfg) ad.value = { ...DEFAULT_AD, ...cfg };
   } catch {
     // 配置拿不到就用兜底文案，不影响首页
   }
-}
-
-/** 点广告：有链接就外跳，没链接就是「招租」→ 去发工单 */
-function onAdClick(): void {
-  if (ad.value.link) {
-    window.open(ad.value.link, "_blank", "noopener,noreferrer");
-    return;
-  }
-  router.push({ name: "ticket-create" });
 }
 
 // ------------------------------------------------------------
@@ -77,7 +72,6 @@ function onAdClick(): void {
 
 const checkin = ref<CheckinState | null>(null);
 const checkinLoading = ref(false);
-const checkinOpen = ref(false);
 
 /**
  * 今天（按北京时间取）
@@ -119,17 +113,6 @@ async function loadCheckin(): Promise<void> {
   } catch {
     // 运势是锦上添花，失败就不显示详情
   }
-}
-
-/** 打开运势详情；未登录引导去登录 */
-function openCheckin(): void {
-  if (!auth.isLoggedIn) {
-    showToast("登录后才能打卡", "info");
-    router.push({ name: "login" });
-    return;
-  }
-  checkinOpen.value = true;
-  if (!checkin.value) void loadCheckin();
 }
 
 /** 打卡 */
@@ -348,74 +331,82 @@ function goCreatePost(): void {
 
 <template>
   <div class="px-3 pb-24 pt-3">
-    <!-- 顶部：左上 2:1 横幅广告 + 右上 1:1 打卡框，整排 3:1 占满一行 -->
-    <div class="mb-2 flex gap-2" :style="ad.enabled ? 'aspect-ratio: 3 / 1' : undefined">
-      <!-- 广告位：有图用图，没图用主题渐变；点「招租」直接去发工单 -->
-      <div
-        v-if="ad.enabled"
-        class="relative min-w-0 flex-[2] cursor-pointer overflow-hidden rounded-xl border border-line"
-        role="button"
-        tabindex="0"
-        @click="onAdClick"
-        @keydown.enter="onAdClick"
-      >
-        <img
-          v-if="ad.image"
-          :src="ad.image"
-          alt=""
-          class="absolute inset-0 h-full w-full object-cover"
-          loading="lazy"
-        />
-        <div
-          v-else
-          class="absolute inset-0"
-          style="background: linear-gradient(135deg, var(--c-primary), var(--c-accent))"
-        />
-        <!-- 压一层暗色：保证任何底图上白字都读得清（没文字时不动图） -->
-        <div v-if="ad.title || ad.subtitle || ad.badge" class="absolute inset-0 bg-black/35" />
-        <div class="relative flex h-full flex-col justify-between p-2">
-          <span
-            v-if="ad.badge"
-            class="self-start rounded bg-black/35 px-1.5 py-0.5 text-[10px] leading-none text-white"
-          >
-            {{ ad.badge }}
-          </span>
-          <div class="min-w-0">
-            <p class="truncate text-xs font-semibold leading-tight text-white">
-              {{ ad.title }}
+    <!-- 广告轮播（整宽 3:1，参考洛谷首页 banner） -->
+    <AdCarousel v-if="ad.enabled" :ad="ad" />
+
+    <!-- 今日运势：参考洛谷「每日一签」，打卡后揭晓 -->
+    <section class="mt-2 rounded-xl border border-line bg-surface px-3 py-2.5">
+      <div class="flex items-start justify-between gap-2">
+        <h2 class="min-w-0 truncate text-sm font-semibold leading-tight">
+          <span class="text-primary">{{ auth.username ?? "我" }}</span>
+          <span class="text-ink-soft"> 的运势</span>
+        </h2>
+        <span class="shrink-0 text-[10px] leading-relaxed text-ink-soft">
+          {{ today.shortDate }} {{ today.week }} · {{ today.lunarText }}
+        </span>
+      </div>
+
+      <!-- 未打卡：签文不揭晓 -->
+      <div v-if="!checkin?.fortune" class="py-3 text-center">
+        <p class="text-3xl font-bold leading-none text-ink-soft">？</p>
+        <p class="mt-2 text-[11px] leading-relaxed text-ink-soft">
+          今日签文还没揭晓，打卡后立刻查看
+        </p>
+        <button
+          type="button"
+          class="mt-2.5 rounded-full bg-primary px-5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+          :disabled="checkinLoading"
+          @click="submitCheckin"
+        >
+          {{
+            checkinLoading
+              ? "打卡中…"
+              : auth.isLoggedIn
+                ? `打卡 +${checkin?.reward ?? 2} 活跃度`
+                : "登录后打卡"
+          }}
+        </button>
+      </div>
+
+      <!-- 已揭晓 -->
+      <template v-else>
+        <p
+          class="mt-1.5 text-center text-xl font-bold leading-none"
+          :style="{ color: fortuneColor }"
+        >
+          § {{ checkin.fortune.levelName }} §
+        </p>
+        <p class="mt-1 text-center text-[11px] leading-relaxed text-ink-soft">
+          {{ checkin.fortune.comment }}
+        </p>
+
+        <!-- 两宜两忌：左红右素，每条带一句点评 -->
+        <div class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-left">
+          <div class="min-w-0 space-y-1.5">
+            <p v-for="item in checkin.fortune.yi" :key="`yi-${item.name}`" class="leading-tight">
+              <span class="text-xs font-semibold text-[#DC2626]">宜：</span>
+              <span class="text-[13px] font-medium">{{ item.name }}</span>
+              <br />
+              <span class="text-[11px] text-ink-soft">{{ item.tip }}</span>
             </p>
-            <p v-if="ad.subtitle" class="mt-0.5 line-clamp-2 text-[9px] leading-tight text-white/80">
-              {{ ad.subtitle }}
+          </div>
+          <div class="min-w-0 space-y-1.5">
+            <p v-for="item in checkin.fortune.ji" :key="`ji-${item.name}`" class="leading-tight">
+              <span class="text-xs font-semibold text-ink-soft">忌：</span>
+              <span class="text-[13px] font-medium">{{ item.name }}</span>
+              <br />
+              <span class="text-[11px] text-ink-soft">{{ item.tip }}</span>
             </p>
           </div>
         </div>
-      </div>
 
-      <!-- 每日一签：日历样式（公历 + 农历 + 今日吉凶） -->
-      <button
-        type="button"
-        class="flex min-w-0 flex-col items-center justify-between overflow-hidden rounded-xl border border-line bg-surface px-1 py-1.5 text-center"
-        :class="ad.enabled ? 'flex-1' : 'aspect-square w-[6rem] shrink-0'"
-        @click="openCheckin"
-      >
-        <!-- 公历：11/29 周日 -->
-        <span class="text-[10px] font-medium leading-none text-ink">
-          {{ today.shortDate }} {{ today.week }}
-        </span>
-        <!-- 农历：十月廿一 -->
-        <span class="text-[10px] leading-none text-ink-soft">{{ today.lunarText }}</span>
-        <!-- 今日吉凶 -->
-        <span class="text-[30px] font-bold leading-none" :style="{ color: fortuneColor }">
-          {{ checkin?.fortune ? checkin.fortune.levelName : "？" }}
-        </span>
-        <span
-          class="w-full rounded-md py-0.5 text-[9px] font-medium leading-tight"
-          :class="checkin?.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary text-white'"
-        >
-          {{ checkin?.checkedIn ? "已打卡" : auth.isLoggedIn ? "打卡 +2" : "登录打卡" }}
-        </span>
-      </button>
-    </div>
+        <p class="mt-2.5 text-center text-[11px] leading-relaxed text-ink-soft">
+          你已经在{{ siteName }}连续打卡了
+          <strong class="text-ink">{{ checkin.streak }}</strong> 天
+          <span v-if="checkin.pointsAwarded > 0"> · 今日活跃度 +{{ checkin.pointsAwarded }}</span>
+        </p>
+      </template>
+    </section>
 
     <!-- 顶部工具行：刷新 -->
     <div class="mb-2 flex items-center justify-end">
@@ -496,100 +487,5 @@ function goCreatePost(): void {
       <AppSvgIcon name="plusSquare" :size="22" />
     </button>
 
-    <!-- 每日一签详情（底部弹层，放在组件根级，避免被祖先 v-if 连坐） -->
-    <div
-      v-if="checkinOpen"
-      class="fixed inset-0 z-50 flex items-end bg-black/40"
-      @click.self="checkinOpen = false"
-    >
-      <div
-        class="mx-auto w-full max-w-app rounded-t-2xl bg-surface p-4"
-        style="padding-bottom: calc(1rem + env(safe-area-inset-bottom))"
-      >
-        <div class="mb-3 flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <h3 class="font-semibold">每日一签</h3>
-            <p class="mt-0.5 text-[11px] leading-relaxed text-ink-soft">
-              {{ today.fullDate }} {{ today.week }} · 农历{{ today.lunarText }}
-              <br />
-              {{ today.lunarYear }}
-            </p>
-          </div>
-          <span
-            class="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
-            :class="checkin?.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary/10 text-primary'"
-          >
-            {{ checkin?.checkedIn ? "已打卡" : "未打卡" }}
-          </span>
-        </div>
-
-        <template v-if="checkin">
-          <!-- 未打卡：签文不揭晓 -->
-          <div v-if="!checkin.fortune" class="py-6 text-center">
-            <p class="text-4xl font-bold leading-none text-ink-soft">？</p>
-            <p class="mt-3 text-xs leading-relaxed text-ink-soft">
-              今日签文还没揭晓<br />打卡后立刻查看运势
-            </p>
-          </div>
-
-          <template v-else>
-          <div class="text-center">
-            <p class="text-3xl font-bold" :style="{ color: fortuneColor }">
-              {{ checkin.fortune.levelName }}
-            </p>
-            <p class="mt-1 text-xs text-ink-soft">{{ checkin.fortune.comment }}</p>
-          </div>
-
-          <div class="mt-4 grid grid-cols-2 gap-2 text-left">
-            <div class="rounded-xl border border-line p-2.5">
-              <p class="mb-1.5 text-[11px] font-semibold text-accent">宜</p>
-              <p
-                v-for="(item, i) in checkin.fortune.yi"
-                :key="`yi-${i}`"
-                class="text-sm leading-relaxed"
-              >
-                {{ item }}
-              </p>
-            </div>
-            <div class="rounded-xl border border-line p-2.5">
-              <p class="mb-1.5 text-[11px] font-semibold text-ink-soft">忌</p>
-              <p
-                v-for="(item, i) in checkin.fortune.ji"
-                :key="`ji-${i}`"
-                class="text-sm leading-relaxed"
-              >
-                {{ item }}
-              </p>
-            </div>
-          </div>
-          </template>
-
-          <p class="mt-3 text-center text-[11px] text-ink-soft">
-            连续打卡 {{ checkin.streak }} 天 · 当前活跃度 {{ checkin.activityPoints }}
-          </p>
-
-          <button
-            type="button"
-            class="mt-3 w-full rounded-xl py-2.5 text-sm font-medium"
-            :class="checkin.checkedIn ? 'bg-page text-ink-soft' : 'bg-primary text-white'"
-            :disabled="checkin.checkedIn || checkinLoading"
-            @click="submitCheckin"
-          >
-            {{
-              checkin.checkedIn
-                ? "今日已打卡"
-                : checkinLoading
-                  ? "打卡中…"
-                  : `打卡 +${checkin.reward} 活跃度`
-            }}
-          </button>
-        </template>
-        <p v-else class="py-8 text-center text-sm text-ink-soft">正在求签…</p>
-
-        <button type="button" class="btn-secondary mt-2 w-full" @click="checkinOpen = false">
-          关闭
-        </button>
-      </div>
-    </div>
   </div>
 </template>

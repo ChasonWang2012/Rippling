@@ -12,7 +12,7 @@ import ErrorState from "../common/ErrorState.vue";
 import { getAdminSiteConfig, updateAdminSiteConfig } from "../../api/admin";
 import { uploadImage, MAX_IMAGE_SIZE } from "../../api/upload";
 import { showToast } from "../../utils/toast";
-import type { SiteConfig } from "../../types";
+import type { SiteConfig, SiteConfigHomeAd, SiteConfigHomeAdSlide } from "../../types";
 
 /** 是否具备 edit_database（决定能否保存） */
 const props = defineProps<{ canEdit: boolean }>();
@@ -38,19 +38,65 @@ const DEFAULT_AUTO_BLOCK = {
   classNameFormat: "{grade}年级{class}班板块",
 };
 
+/** 空的一张广告（新增轮播位用） */
+function emptySlide(): SiteConfigHomeAdSlide {
+  return { image: "", link: "", title: "", subtitle: "", badge: "广告" };
+}
+
 /** 首页广告位默认值（旧配置缺 homeAd 时初始化用，与后端兜底文案一致） */
-const DEFAULT_HOME_AD = {
+const DEFAULT_HOME_AD: SiteConfigHomeAd = {
   enabled: true,
   title: "广告位招租",
   subtitle: "发工单联系管理员，把你的广告放上首页",
   image: "",
   link: "",
   badge: "广告",
-} as const;
+  slides: [],
+};
 
 /** 广告图上传状态 */
 const adUploading = ref(false);
 const adInput = ref<HTMLInputElement | null>(null);
+/** 当前正在上传第几张 */
+const adUploadIndex = ref(0);
+
+/** 后台统一编辑 slides；单张老字段只作兜底 */
+function adSlides(): SiteConfigHomeAdSlide[] {
+  const ad = form.value?.homeAd;
+  if (!ad) return [];
+  if (!ad.slides || !ad.slides.length) {
+    ad.slides = [
+      {
+        image: ad.image ?? "",
+        link: ad.link ?? "",
+        title: ad.title ?? "",
+        subtitle: ad.subtitle ?? "",
+        badge: ad.badge ?? "",
+      },
+    ];
+  }
+  return ad.slides;
+}
+
+/** 新增一张 */
+function addSlide(): void {
+  const list = adSlides();
+  if (list.length >= 6) {
+    showToast("最多 6 张，够轮播了", "info");
+    return;
+  }
+  list.push(emptySlide());
+}
+
+/** 删除一张（至少留一张） */
+function removeSlide(i: number): void {
+  const list = adSlides();
+  if (list.length <= 1) {
+    showToast("至少留一张，想关掉请取消上面的「显示」", "info");
+    return;
+  }
+  list.splice(i, 1);
+}
 
 /** 规则测试学号 */
 const previewStudentId = ref("20240101");
@@ -196,9 +242,12 @@ function removeIcon(): void {
   showToast("已移除图标，保存后生效", "info");
 }
 
-/** 选择广告图（2:1）→ 校验 → 上传 → 回填预览 */
+/** 选择广告图（3:1）→ 校验 → 上传 → 回填预览 */
 async function onAdChange(event: Event): Promise<void> {
-  if (!form.value?.homeAd) return;
+  const list = adSlides();
+  const target = list[adUploadIndex.value];
+  if (!target) return;
+
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
@@ -216,13 +265,19 @@ async function onAdChange(event: Event): Promise<void> {
   adUploading.value = true;
   try {
     const { url } = await uploadImage(file);
-    form.value.homeAd.image = url;
+    target.image = url;
     showToast("广告图上传成功，保存后生效", "success");
   } catch {
     // uploadTo 已自动 Toast
   } finally {
     adUploading.value = false;
   }
+}
+
+/** 点某一张的「上传/更换」 */
+function pickAdImage(i: number): void {
+  adUploadIndex.value = i;
+  adInput.value?.click();
 }
 
 async function load(): Promise<void> {
@@ -244,6 +299,8 @@ async function load(): Promise<void> {
     if (!form.value.homeAd) {
       form.value.homeAd = { ...DEFAULT_HOME_AD };
     }
+    // 兼容旧配置：没有 slides 时用单张字段兜成一条
+    adSlides();
     // 兼容旧配置：缺类型基础分时用默认值（以前这些值是写死在后端的）
     if (!form.value.recommendTypeBonus) {
       form.value.recommendTypeBonus = { ...DEFAULT_TYPE_BONUS };
@@ -364,120 +421,136 @@ onMounted(load);
           </label>
         </div>
 
-        <!-- 首页广告位 -->
+        <!-- 首页广告轮播 -->
         <div v-if="form.homeAd" class="card-base space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-ink-soft">首页广告位（左上角 2:1）</h3>
+            <h3 class="text-sm font-semibold text-ink-soft">首页广告轮播（3:1 横幅）</h3>
             <label class="flex items-center gap-1.5 text-xs text-ink-soft">
               <input v-model="form.homeAd.enabled" type="checkbox" />
               显示
             </label>
           </div>
 
-          <!-- 所见即所得预览 -->
-          <div class="overflow-hidden rounded-lg border border-line">
-            <div class="relative" style="aspect-ratio: 2 / 1">
-              <img
-                v-if="form.homeAd.image"
-                :src="form.homeAd.image"
-                alt=""
-                class="absolute inset-0 h-full w-full object-cover"
-              />
-              <div
-                v-else
-                class="absolute inset-0"
-                style="background: linear-gradient(135deg, var(--c-primary), var(--c-accent))"
-              />
-              <div class="absolute inset-0 bg-black/35" />
-              <div class="relative flex h-full flex-col justify-between p-2.5">
-                <span
-                  v-if="form.homeAd.badge"
-                  class="self-start rounded bg-black/35 px-1.5 py-0.5 text-[10px] leading-none text-white"
-                >
-                  {{ form.homeAd.badge }}
-                </span>
-                <div class="min-w-0">
-                  <p class="truncate text-[13px] font-semibold leading-tight text-white">
-                    {{ form.homeAd.title || "（未填标题）" }}
-                  </p>
-                  <p
-                    v-if="form.homeAd.subtitle"
-                    class="mt-1 line-clamp-2 text-[10px] leading-snug text-white/85"
+          <input
+            ref="adInput"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            class="hidden"
+            @change="onAdChange"
+          />
+
+          <div
+            v-for="(slide, i) in form.homeAd.slides ?? []"
+            :key="`slide-${i}`"
+            class="space-y-2 rounded-lg border border-line p-2.5"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-ink-soft">第 {{ i + 1 }} 张</span>
+              <button
+                v-if="(form.homeAd.slides?.length ?? 0) > 1"
+                type="button"
+                class="text-xs text-red-500 hover:underline"
+                @click="removeSlide(i)"
+              >
+                删除
+              </button>
+            </div>
+
+            <!-- 预览 -->
+            <div class="overflow-hidden rounded-md border border-line">
+              <div class="relative" style="aspect-ratio: 3 / 1">
+                <img
+                  v-if="slide.image"
+                  :src="slide.image"
+                  alt=""
+                  class="absolute inset-0 h-full w-full object-cover"
+                />
+                <div
+                  v-else
+                  class="absolute inset-0"
+                  style="background: linear-gradient(135deg, var(--c-primary), var(--c-accent))"
+                />
+                <div v-if="slide.title || slide.subtitle || slide.badge" class="absolute inset-0 bg-black/35" />
+                <div class="relative flex h-full flex-col justify-between p-2">
+                  <span
+                    v-if="slide.badge"
+                    class="self-start rounded bg-black/35 px-1.5 py-0.5 text-[10px] leading-none text-white"
                   >
-                    {{ form.homeAd.subtitle }}
-                  </p>
+                    {{ slide.badge }}
+                  </span>
+                  <div class="min-w-0">
+                    <p class="truncate text-[12px] font-semibold leading-tight text-white">
+                      {{ slide.title || "（未填标题）" }}
+                    </p>
+                    <p v-if="slide.subtitle" class="line-clamp-1 text-[10px] leading-tight text-white/85">
+                      {{ slide.subtitle }}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div class="flex items-center gap-2">
-            <input
-              ref="adInput"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              class="hidden"
-              @change="onAdChange"
-            />
-            <button
-              type="button"
-              class="btn-secondary flex-1 text-sm"
-              :disabled="adUploading"
-              @click="adInput?.click()"
-            >
-              {{ adUploading ? "上传中…" : form.homeAd.image ? "更换广告图" : "上传广告图" }}
-            </button>
-            <button
-              v-if="form.homeAd.image"
-              type="button"
-              class="text-xs text-red-500 hover:underline"
-              @click="form.homeAd.image = ''"
-            >
-              移除
-            </button>
-          </div>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="btn-secondary flex-1 text-xs"
+                :disabled="adUploading"
+                @click="pickAdImage(i)"
+              >
+                {{ adUploading ? "上传中…" : slide.image ? "更换图片" : "上传图片" }}
+              </button>
+              <button
+                v-if="slide.image"
+                type="button"
+                class="text-xs text-red-500 hover:underline"
+                @click="slide.image = ''"
+              >
+                移除
+              </button>
+            </div>
 
-          <label class="block">
-            <span class="mb-1 block text-xs text-ink-soft">主标题</span>
+            <div class="grid grid-cols-2 gap-2">
+              <input
+                v-model="slide.title"
+                type="text"
+                maxlength="20"
+                class="input-base"
+                placeholder="标题（可空）"
+              />
+              <input
+                v-model="slide.badge"
+                type="text"
+                maxlength="6"
+                class="input-base"
+                placeholder="角标（广告）"
+              />
+            </div>
             <input
-              v-model="form.homeAd.title"
-              type="text"
-              maxlength="20"
-              class="input-base w-full"
-              placeholder="广告位招租"
-            />
-          </label>
-          <label class="block">
-            <span class="mb-1 block text-xs text-ink-soft">副标题</span>
-            <input
-              v-model="form.homeAd.subtitle"
+              v-model="slide.subtitle"
               type="text"
               maxlength="40"
               class="input-base w-full"
-              placeholder="发工单联系管理员，把你的广告放上首页"
+              placeholder="副标题（可空）"
             />
-          </label>
-          <label class="block">
-            <span class="mb-1 block text-xs text-ink-soft">角标</span>
             <input
-              v-model="form.homeAd.badge"
-              type="text"
-              maxlength="6"
-              class="input-base w-full"
-              placeholder="广告"
-            />
-          </label>
-          <label class="block">
-            <span class="mb-1 block text-xs text-ink-soft">跳转链接</span>
-            <input
-              v-model="form.homeAd.link"
+              v-model="slide.link"
               type="text"
               class="input-base w-full"
-              placeholder="留空则点击去发工单"
+              placeholder="跳转链接；留空则点击去发工单"
             />
-          </label>
+          </div>
+
+          <button
+            type="button"
+            class="btn-secondary w-full text-xs"
+            :disabled="(form.homeAd.slides?.length ?? 0) >= 6"
+            @click="addSlide"
+          >
+            + 添加一张（最多 6 张，超过 1 张自动轮播）
+          </button>
+
           <p class="text-xs text-ink-soft">
-            图片按 2:1 铺满，建议 800×400；不传图则用主题色渐变。保存后首页立即生效。
+            图片按 3:1 铺满，建议 900×300；不传图则用主题色渐变。多张时每 3.8 秒自动切换。
           </p>
         </div>
 

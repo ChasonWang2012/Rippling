@@ -86,10 +86,26 @@ export interface SiteConfigAutoBlock {
   classNameFormat: string;
 }
 
-/** 首页横幅广告位（左上角 2:1） */
+/** 轮播中的一张广告 */
+export interface SiteConfigHomeAdSlide {
+  /** 图片 URL（3:1，空串用主题渐变） */
+  image: string;
+  /** 点击跳转地址（空串则去发工单） */
+  link: string;
+  /** 主标题 */
+  title: string;
+  /** 副标题 */
+  subtitle: string;
+  /** 角标文案 */
+  badge: string;
+}
+
+/** 首页横幅广告位（3:1 整宽，可多张轮播） */
 export interface SiteConfigHomeAd {
   /** 是否展示 */
   enabled: boolean;
+  /** 轮播图列表（>1 张自动轮播；为空则用下面的单张字段） */
+  slides?: SiteConfigHomeAdSlide[];
   /** 主标题，如「广告位招租」 */
   title: string;
   /** 副标题，说明怎么上广告 */
