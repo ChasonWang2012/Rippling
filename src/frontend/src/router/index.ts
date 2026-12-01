@@ -42,6 +42,9 @@ const TimelineView = () => import("../views/TimelineView.vue");
 const TimelineDetailView = () => import("../views/TimelineDetailView.vue");
 const ConfessionView = () => import("../views/ConfessionView.vue");
 const ConfessionDetailView = () => import("../views/ConfessionDetailView.vue");
+const LostFoundView = () => import("../views/LostFoundView.vue");
+const MarketView = () => import("../views/MarketView.vue");
+const ClassifiedCreateView = () => import("../views/ClassifiedCreateView.vue");
 const VoteView = () => import("../views/VoteView.vue");
 const VoteDetailView = () => import("../views/VoteDetailView.vue");
 const BlockDetailView = () => import("../views/BlockDetailView.vue");
@@ -207,6 +210,32 @@ const routes: RouteRecordRaw[] = [
         name: "confession-detail",
         component: ConfessionDetailView,
         meta: { title: "表白详情", showBack: true, showTabbar: false },
+      },
+      {
+        path: "lost-found",
+        name: "lost-found",
+        component: LostFoundView,
+        meta: { title: "失物招领", showBack: true },
+      },
+      {
+        path: "lost-found/new",
+        name: "lost-found-new",
+        component: ClassifiedCreateView,
+        props: { kind: "lost_found" },
+        meta: { title: "发布失物招领", showBack: true, requiresAuth: true },
+      },
+      {
+        path: "market",
+        name: "market",
+        component: MarketView,
+        meta: { title: "二手市场", showBack: true },
+      },
+      {
+        path: "market/new",
+        name: "market-new",
+        component: ClassifiedCreateView,
+        props: { kind: "market" },
+        meta: { title: "发布二手物品", showBack: true, requiresAuth: true },
       },
       {
         path: "vote",

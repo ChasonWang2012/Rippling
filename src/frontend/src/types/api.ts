@@ -173,6 +173,53 @@ export interface PostInfo {
   commentCount?: number;
   /** 路由层附加：当前用户是否已点赞 */
   liked?: boolean;
+  /** 路由层附加：分类信息明细（失物招领 / 二手市场；普通帖子为 null） */
+  classified?: ClassifiedMeta | null;
+}
+
+// ============================================================
+//  分类信息（失物招领 / 二手市场）
+// ============================================================
+
+/** 分类信息类型 */
+export type ClassifiedKind = "lost_found" | "market";
+
+/** 失物招领：寻物 / 招领 */
+export type LostFoundSub = "lost" | "found";
+
+/** 二手成色 */
+export type MarketCondition = "new" | "like_new" | "good" | "fair";
+
+/** 失物招领明细 */
+export interface LostFoundData {
+  place: string;
+  happenedAt: string | null;
+  contact: string | null;
+  cover: string | null;
+}
+
+/** 二手市场明细 */
+export interface MarketData {
+  price: number;
+  condition: MarketCondition;
+  contact: string | null;
+  cover: string | null;
+}
+
+/** 一条分类信息的元数据 */
+export interface ClassifiedMeta {
+  postId: string;
+  kind: ClassifiedKind;
+  /** 失物招领：lost / found；二手：null */
+  sub: string | null;
+  /** 失物招领：open / done；二手：onsale / sold */
+  state: string;
+  data: LostFoundData | MarketData;
+}
+
+/** 列表接口返回的一项：帖子本体 + 分类明细 */
+export interface ClassifiedItem extends PostInfo {
+  classified: ClassifiedMeta;
 }
 
 // ============================================================

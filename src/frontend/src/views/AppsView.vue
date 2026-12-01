@@ -28,6 +28,24 @@ const APPS = [
     note: "参与或创建投票",
   },
   {
+    name: "失物招领",
+    icon: "search",
+    to: "/lost-found",
+    note: "丢了东西 / 捡到东西，都发这里",
+  },
+  {
+    name: "二手市场",
+    icon: "tag",
+    to: "/market",
+    note: "校园内二手转让，自行沟通",
+  },
+  {
+    name: "打卡排行榜",
+    icon: "chart",
+    to: "/checkin-rank",
+    note: "近 7 天 / 累计 / 连签三榜",
+  },
+  {
     name: "提交工单",
     icon: "send",
     to: "/ticket/create?type=general",

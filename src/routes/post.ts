@@ -30,6 +30,7 @@ import {
   notifyMentions,
   enrichPost,
   enrichPosts,
+  getPostMeta,
   addActivityPoints,
   ACTIVITY_POINTS,
 } from "../db";
@@ -109,7 +110,11 @@ postRoutes.get("/", async (c) => {
   // 附加展示信息：作者 / 点赞数 / 评论数 / 是否已赞
   const enriched = await enrichPost(c.env.DB, post, user as CurrentUser | null);
 
-  return c.json({ success: true, data: enriched });
+  // 分类信息（失物招领 / 二手市场）额外带结构化明细，普通帖子为 null；
+  // 详情页据此在正文上方渲染价格、地点、状态等信息卡片。
+  const classified = await getPostMeta(c.env.DB, post.id);
+
+  return c.json({ success: true, data: { ...enriched, classified } });
 });
 
 // ------------------------------------------------------------

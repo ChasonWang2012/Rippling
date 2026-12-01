@@ -21,6 +21,8 @@ import EmptyState from "../components/common/EmptyState.vue";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
 import CommentItem from "../components/post/CommentItem.vue";
 import CommentComposer from "../components/post/CommentComposer.vue";
+import ClassifiedInfoCard from "../components/classified/ClassifiedInfoCard.vue";
+import ReportDialog from "../components/common/ReportDialog.vue";
 import FollowButton from "../components/user/FollowButton.vue";
 import {
   getPost,
@@ -72,6 +74,8 @@ const commentsError = ref(false);
 /** 点赞本地状态（加载后由后端附加字段初始化） */
 const favorited = ref(false);
 const favoriteBusy = ref(false);
+/** 举报弹窗 */
+const reportOpen = ref(false);
 const liked = ref(false);
 const likeCount = ref(0);
 const likeBusy = ref(false);
@@ -270,6 +274,11 @@ function requireLogin(): boolean {
   if (auth.isLoggedIn) return true;
   router.push({ path: "/login", query: { redirect: route.fullPath } });
   return false;
+}
+
+/** 分类信息状态被改（已找回 / 已售出）→ 就地更新，不重新拉整页 */
+function onClassifiedStateUpdated(state: string): void {
+  if (post.value?.classified) post.value.classified.state = state;
 }
 
 /** 查询收藏状态（未登录不请求） */
@@ -500,6 +509,14 @@ onMounted(load);
         <!-- 标题 -->
         <h1 v-if="post.title" class="mb-2 text-lg font-bold">{{ post.title }}</h1>
 
+        <!-- 分类信息明细（失物招领 / 二手市场；普通帖子不渲染） -->
+        <ClassifiedInfoCard
+          v-if="post.classified"
+          :post="post"
+          @updated="onClassifiedStateUpdated"
+        />
+
+
         <!-- 正文：查看 / 编辑（点图片可放大查看，仅此页启用） -->
         <div
           v-if="!editing"
@@ -562,6 +579,15 @@ onMounted(load);
           </span>
 
           <span class="ml-auto flex items-center gap-3">
+            <button
+              v-if="post.authorId !== auth.userId"
+              type="button"
+              class="flex items-center gap-1 transition-colors active:text-accent"
+              @click="reportOpen = true"
+            >
+              <AppSvgIcon name="flag" :size="15" />
+              举报
+            </button>
             <button
               v-if="canPin"
               type="button"
@@ -653,6 +679,16 @@ onMounted(load);
       :index="lightboxIndex"
       @update:index="lightboxIndex = $event"
       @close="lightboxOpen = false"
+    />
+
+    <!-- 举报弹窗（自己发的内容不显示入口） -->
+    <ReportDialog
+      :open="reportOpen"
+      target-type="post"
+      :target-id="postId"
+      target-label="帖子"
+      :excerpt="post?.content.slice(0, 60) ?? null"
+      @close="reportOpen = false"
     />
 </div>
 </template>

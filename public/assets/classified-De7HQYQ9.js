@@ -1,0 +1,1 @@
+import{aw as t,a0 as e}from"./index-N7055MUh.js";function f(i){return e("/api/classified",{params:{kind:i.kind,sub:i.sub,state:i.state,limit:i.limit??20,offset:i.offset??0}})}function n(i){return t("/api/classified",i)}function o(i,s){return t("/api/classified/state",{postId:i,state:s})}export{n as c,f as g,o as s};

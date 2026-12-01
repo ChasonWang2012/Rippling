@@ -138,8 +138,10 @@ export {
   getRecentTickets,
   getTicketById,
   updateTicketStatus,
+  listReportQueue,
+  countOpenReports,
 } from "./ticket";
-export type { TicketInfo } from "./ticket";
+export type { TicketInfo, ReportQueueItem } from "./ticket";
 
 // 板块
 export {
@@ -232,3 +234,29 @@ export {
   type LeaderboardRange,
   type LeaderboardResult,
 } from "./checkin";
+
+// 分类信息（失物招领 / 二手市场）
+export {
+  setPostMeta,
+  getPostMeta,
+  updatePostMetaState,
+  listClassified,
+  countClassified,
+  getClassifiedAuthor,
+  CLASSIFIED_STATES,
+  CLASSIFIED_DEFAULT_STATE,
+  MARKET_CONDITIONS,
+} from "./classified";
+export type {
+  ClassifiedKind,
+  ClassifiedMeta,
+  ClassifiedItem,
+  ClassifiedData,
+  ClassifiedMetaInput,
+  LostFoundData,
+  LostFoundSub,
+  LostFoundState,
+  MarketData,
+  MarketState,
+  MarketCondition,
+} from "./classified";

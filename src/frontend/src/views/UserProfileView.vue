@@ -272,14 +272,6 @@ onMounted(() => {
           <AppSvgIcon name="back" :size="16" class="rotate-180 text-ink-soft" />
         </RouterLink>
         <RouterLink
-          to="/checkin-rank"
-          class="card-base flex items-center gap-3 py-3 pressable"
-        >
-          <AppSvgIcon name="chart" :size="18" class="text-ink-soft" />
-          <span class="flex-1 text-sm">打卡排行榜</span>
-          <AppSvgIcon name="back" :size="16" class="rotate-180 text-ink-soft" />
-        </RouterLink>
-        <RouterLink
           to="/tickets"
           class="card-base flex items-center gap-3 py-3 pressable"
         >

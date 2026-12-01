@@ -8,7 +8,7 @@
  *   - 首页：/ 以及帖子 /post/*、评论 /comment/*、搜索 /search、
  *     大事记 /timeline、表白墙 /confession、投票 /vote 等内容流页面
  *   - 板块：/blocks 与板块详情 /block/:id
- *   - 应用：/apps
+ *   - 应用：/apps、失物招领 /lost-found、二手市场 /market、打卡排行榜 /checkin-rank
  *   - 我的：/profile、/user/:id、/settings、/notifications、
  *     提问箱 /question-box/*、工单 /tickets 与 /ticket/*、管理后台 /admin*
  *   - 其余未知路径不高亮任何导航项
@@ -33,6 +33,9 @@ export function resolveActiveNav(path: string): NavTabName | null {
     case "block":
       return "blocks";
     case "apps":
+    case "lost-found":
+    case "market":
+    case "checkin-rank":
       return "apps";
     case "profile":
     case "user":

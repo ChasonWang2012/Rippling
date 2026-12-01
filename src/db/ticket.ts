@@ -310,3 +310,109 @@ export async function updateTicketStatus(
 
   return true;
 }
+
+
+// ============================================================
+//  举报待办队列（管理面板「待办」Tab）
+// ============================================================
+
+/** 待处理举报的一条 */
+export interface ReportQueueItem {
+  id: string;
+  /** 举报理由（工单标题） */
+  title: string;
+  /** 补充说明 */
+  reason: string | null;
+  status: string;
+  targetType: string | null;
+  targetId: string | null;
+  /** 被举报内容摘要（截断后的纯文本） */
+  targetExcerpt: string | null;
+  /** 被举报内容作者 */
+  targetAuthorId: string | null;
+  targetAuthorName: string | null;
+  /** 被举报内容是否还在（已被删除 / 不存在 → false） */
+  targetAlive: boolean;
+  /** 举报人 */
+  reporterId: string;
+  reporterName: string | null;
+  createdAt: string;
+}
+
+/**
+ * 待处理举报队列
+ *
+ * 只取 status = open 的 report 工单，顺带把被举报内容的摘要和作者带出来：
+ * 管理员在列表里就能判断该不该点进去，不用一条条打开详情。
+ *
+ * 被举报内容可能已被作者自己删掉，此时 targetAlive = false，
+ * 列表仍然展示（举报记录本身有留存价值），只是标注「内容已删除」。
+ */
+export async function listReportQueue(
+  db: D1Database,
+  limit: number
+): Promise<ReportQueueItem[]> {
+  const rows = await db
+    .prepare(
+      `SELECT t.id, t.title, t.content, t.status, t.targetType, t.targetId, t.createdAt,
+              t.submittedBy AS reporterId, rp.username AS reporterName,
+              COALESCE(p.content, cf.content) AS targetContent,
+              COALESCE(p.authorId, cf.authorId) AS targetAuthorId,
+              ap.username AS targetAuthorName,
+              CASE
+                WHEN p.id IS NOT NULL THEN p.isDeleted
+                WHEN cf.id IS NOT NULL THEN cf.isDeleted
+                ELSE 1
+              END AS targetDeleted
+       FROM ticket t
+       LEFT JOIN post p ON t.targetType IN ('post', 'comment') AND p.id = t.targetId
+       LEFT JOIN confession cf ON t.targetType = 'confession' AND cf.id = t.targetId
+       LEFT JOIN user_profile rp ON rp.userId = t.submittedBy
+       LEFT JOIN user_profile ap ON ap.userId = COALESCE(p.authorId, cf.authorId)
+       WHERE t.type = 'report' AND t.status = 'open'
+       ORDER BY t.createdAt ASC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all<{
+      id: string;
+      title: string;
+      content: string | null;
+      status: string;
+      targetType: string | null;
+      targetId: string | null;
+      createdAt: string;
+      reporterId: string;
+      reporterName: string | null;
+      targetContent: string | null;
+      targetAuthorId: string | null;
+      targetAuthorName: string | null;
+      targetDeleted: number | null;
+    }>();
+
+  return rows.results.map((row) => ({
+    id: row.id,
+    title: row.title,
+    reason: row.content,
+    status: row.status,
+    targetType: row.targetType,
+    targetId: row.targetId,
+    targetExcerpt: row.targetContent
+      ? row.targetContent.replace(/\s+/g, " ").slice(0, 120)
+      : null,
+    targetAuthorId: row.targetAuthorId,
+    targetAuthorName: row.targetAuthorName,
+    targetAlive: row.targetDeleted !== 1,
+    reporterId: row.reporterId,
+    reporterName: row.reporterName,
+    createdAt: row.createdAt,
+  }));
+}
+
+/** 待处理举报总数（面板角标用） */
+export async function countOpenReports(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM ticket WHERE type = 'report' AND status = 'open'")
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}

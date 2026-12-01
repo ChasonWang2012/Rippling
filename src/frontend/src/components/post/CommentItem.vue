@@ -2,7 +2,7 @@
   评论项组件（递归）
 
   展示：作者头像占位、用户名 + 颜色、时间、内容（Markdown）、
-  点赞（可交互）、回复、删除（仅作者本人可见）。
+  点赞（可交互）、回复、举报、删除（仅作者本人可见）。
 
   树状规则：评论嵌套最多 3 层，超过 3 层的回复以同层深度平铺渲染。
   子评论懒加载：点击「展开 N 条回复」时调用 GET /api/post/comments。
@@ -19,6 +19,7 @@ import { showToast } from "../../utils/toast";
 import { useAuthStore } from "../../stores/auth";
 import type { PostInfo } from "../../types";
 import UserAvatar from "../user/UserAvatar.vue";
+import ReportDialog from "../common/ReportDialog.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -51,6 +52,9 @@ const childrenLoading = ref(false);
 
 /** 删除中状态 */
 const deleting = ref(false);
+
+/** 举报弹窗 */
+const reportOpen = ref(false);
 
 /** 是否可删除：仅作者本人（管理员删除能力依赖权限接口，暂未提供） */
 const canDelete = auth.userId != null && props.comment.authorId === auth.userId;
@@ -192,6 +196,15 @@ function openCommentDetail(): void {
         回复
       </button>
       <button
+        v-if="!canDelete"
+        type="button"
+        class="flex items-center gap-1 transition-colors active:text-accent"
+        @click="reportOpen = true"
+      >
+        <AppSvgIcon name="flag" :size="13" />
+        举报
+      </button>
+      <button
         v-if="canDelete"
         type="button"
         class="flex items-center gap-1 text-red-400 transition-opacity active:opacity-60"
@@ -236,5 +249,15 @@ function openCommentDetail(): void {
         />
       </template>
     </div>
+
+    <!-- 举报弹窗（挂在根节点内，避免出现第二个根） -->
+    <ReportDialog
+      :open="reportOpen"
+      target-type="comment"
+      :target-id="comment.id"
+      target-label="评论"
+      :excerpt="comment.content.slice(0, 60)"
+      @close="reportOpen = false"
+    />
   </div>
 </template>

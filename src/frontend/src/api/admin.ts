@@ -34,6 +34,41 @@ export function getAdminSummary(): Promise<AdminSummary> {
 }
 
 // ------------------------------------------------------------
+//  待处理举报队列
+// ------------------------------------------------------------
+
+/** 待处理举报的一条（含被举报内容摘要） */
+export interface ReportQueueItem {
+  id: string;
+  /** 举报理由（工单标题） */
+  title: string;
+  /** 补充说明 */
+  reason: string | null;
+  status: string;
+  targetType: "post" | "comment" | "confession" | null;
+  targetId: string | null;
+  /** 被举报内容摘要（截断 120 字） */
+  targetExcerpt: string | null;
+  targetAuthorId: string | null;
+  targetAuthorName: string | null;
+  /** 被举报内容是否还在（已被删除 → false） */
+  targetAlive: boolean;
+  reporterId: string;
+  reporterName: string | null;
+  createdAt: string;
+}
+
+export interface ReportQueueResult {
+  items: ReportQueueItem[];
+  total: number;
+}
+
+/** 待处理举报（view_ticket 权限） */
+export function getReportQueue(limit = 50): Promise<ReportQueueResult> {
+  return apiGet<ReportQueueResult>("/api/admin/reports", { params: { limit } });
+}
+
+// ------------------------------------------------------------
 //  用户管理
 // ------------------------------------------------------------
 

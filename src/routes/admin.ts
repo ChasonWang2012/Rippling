@@ -12,6 +12,7 @@
  *
  *   面板聚合：
  *   GET  /summary                面板聚合信息（access_admin_panel）
+ *   GET  /reports                待处理举报队列（view_ticket）
  *
  *   站点配置：
  *   GET  /config                 查看站点配置（access_admin_panel）
@@ -53,10 +54,13 @@ import {
   listArchiveFiles,
   getArchiveFileContent,
   getRecentTickets,
+  listReportQueue,
+  countOpenReports,
   writeAdminLog,
 } from "../db";
 import {
   PERM_ACCESS_ADMIN_PANEL,
+  PERM_VIEW_TICKET,
   PERM_EDIT_OTHERS_PERMISSION,
   PERM_VIEW_DATABASE,
   PERM_EDIT_DATABASE,
@@ -358,6 +362,37 @@ adminRoutes.get("/summary", async (c) => {
       recentTickets,
     },
   });
+});
+
+// ============================================================
+//  待处理举报队列
+// ============================================================
+
+// ------------------------------------------------------------
+//  GET /reports  — 待处理举报（view_ticket）
+//
+//  管理面板「待办」Tab 用：一次把待处理举报连被举报内容摘要一起返回，
+//  管理员在列表里就能判断轻重缓急，不用逐条点进详情。
+// ------------------------------------------------------------
+
+adminRoutes.get("/reports", async (c) => {
+  const user = c.get("user");
+  if (!user) return errorResponse(c, UNAUTHORIZED);
+
+  // 没有 view_ticket 就等于不知道这个接口存在
+  if (!can(user as CurrentUser, PERM_VIEW_TICKET)) {
+    return errorResponse(c, NOT_FOUND);
+  }
+
+  const rawLimit = Number(c.req.query("limit"));
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 50;
+
+  const [items, total] = await Promise.all([
+    listReportQueue(c.env.DB, limit),
+    countOpenReports(c.env.DB),
+  ]);
+
+  return c.json({ success: true, data: { items, total } });
 });
 
 // ============================================================

@@ -26,3 +26,4 @@ export { default as setupRoutes } from "./setup";
 export { default as checkinRoutes } from "./checkin";
 export { default as captchaRoutes } from "./captcha";
 export { default as favoriteRoutes } from "./favorite";
+export { default as classifiedRoutes } from "./classified";
