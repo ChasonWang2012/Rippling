@@ -264,6 +264,22 @@ onMounted(() => {
       <!-- 本人：功能菜单 -->
       <div v-if="isSelf" data-tour="profile-menu" class="mt-3 space-y-3">
         <RouterLink
+          to="/favorites"
+          class="card-base flex items-center gap-3 py-3 pressable"
+        >
+          <AppSvgIcon name="star" :size="18" class="text-ink-soft" />
+          <span class="flex-1 text-sm">我的收藏</span>
+          <AppSvgIcon name="back" :size="16" class="rotate-180 text-ink-soft" />
+        </RouterLink>
+        <RouterLink
+          to="/checkin-rank"
+          class="card-base flex items-center gap-3 py-3 pressable"
+        >
+          <AppSvgIcon name="chart" :size="18" class="text-ink-soft" />
+          <span class="flex-1 text-sm">打卡排行榜</span>
+          <AppSvgIcon name="back" :size="16" class="rotate-180 text-ink-soft" />
+        </RouterLink>
+        <RouterLink
           to="/tickets"
           class="card-base flex items-center gap-3 py-3 pressable"
         >

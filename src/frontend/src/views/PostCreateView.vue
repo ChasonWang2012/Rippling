@@ -23,6 +23,8 @@ import { showToast } from "../utils/toast";
 import type { BlockInfo, SearchUserResult } from "../types";
 import UserAvatar from "../components/user/UserAvatar.vue";
 import ImageCaptcha from "../components/common/ImageCaptcha.vue";
+import MentionSuggestList from "../components/common/MentionSuggestList.vue";
+import { useMentionSuggest } from "../composables/useMentionSuggest";
 
 const route = useRoute();
 const router = useRouter();
@@ -39,6 +41,19 @@ const CONTENT_LIMIT = 1000;
 const title = ref("");
 const content = ref("");
 const preview = ref(false);
+
+/** 正文输入框（图片插入、@ 联想都要用） */
+const contentEl = ref<HTMLTextAreaElement | null>(null);
+
+/** @ 联想：正文里打 @ 弹候选用户名 */
+const {
+  open: mentionOpen,
+  items: mentionItems,
+  active: mentionActive,
+  detect: detectMention,
+  pick: pickMention,
+  onKeydown: onMentionKeydown,
+} = useMentionSuggest(content, contentEl);
 const submitting = ref(false);
 
 /** 图形验证码（发帖必须过） */
@@ -170,7 +185,6 @@ async function onSubmit(): Promise<void> {
 
 /** 隐藏的文件选择框 / 正文输入框（插入图片时要用光标位置） */
 const imageInputEl = ref<HTMLInputElement | null>(null);
-const contentEl = ref<HTMLTextAreaElement | null>(null);
 /** 上传中（避免连点） */
 const uploadingImage = ref(false);
 
@@ -263,14 +277,27 @@ onMounted(() => {
       <div v-if="preview" class="min-h-[200px]">
         <MarkdownRenderer :content="previewContent" />
       </div>
-      <textarea
-        v-else
-        ref="contentEl"
-        v-model="content"
-        class="min-h-[200px] w-full resize-y bg-transparent text-sm leading-relaxed outline-none placeholder:text-ink-soft/60"
-        placeholder="正文（支持 Markdown，1000 字以内）"
-        :maxlength="CONTENT_LIMIT"
-      />
+      <div v-else class="relative">
+        <textarea
+          ref="contentEl"
+          v-model="content"
+          class="min-h-[200px] w-full resize-y bg-transparent text-sm leading-relaxed outline-none placeholder:text-ink-soft/60"
+          placeholder="正文（支持 Markdown，1000 字以内，可 @ 提醒同学）"
+          :maxlength="CONTENT_LIMIT"
+          @input="detectMention"
+          @click="detectMention"
+          @keydown="onMentionKeydown"
+        />
+
+        <!-- @ 联想候选 -->
+        <MentionSuggestList
+          v-if="mentionOpen"
+          :items="mentionItems"
+          :active="mentionActive"
+          @pick="pickMention"
+          @hover="mentionActive = $event"
+        />
+      </div>
       <!-- 编辑器工具行 -->
       <div class="mt-2 flex items-center gap-3 border-t border-line pt-2">
         <button

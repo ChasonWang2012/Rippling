@@ -70,6 +70,11 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+/** @ 联想候选（/api/user/mention） */
+export interface MentionCandidate {
+  userId: string;
+  username: string;
+}
 /** 用户登录设备（user_device） */
 export interface UserDevice {
   id: string;
@@ -469,7 +474,7 @@ export interface TicketInfo {
 /** 通知（服务器只存未读；不返回 userId） */
 export interface NotificationInfo {
   id: string;
-  /** comment / follow / system */
+  /** comment / mention / follow / system */
   type: string;
   targetType: string | null;
   targetId: string | null;

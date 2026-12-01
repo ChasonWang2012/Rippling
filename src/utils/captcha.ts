@@ -45,7 +45,8 @@ const ALPHABET = Object.keys(FONT);
 const WIDTH = 180;
 const HEIGHT = 64;
 const LENGTH = 5;
-const SCALE = 5;
+/** 每个点阵像素放大成 6px：字符 30×42，在 180×64 里更饱满也更清晰 */
+const SCALE = 6;
 
 // ============================================================
 //  PNG 编码
@@ -239,9 +240,10 @@ export async function generateCaptchaImage(): Promise<CaptchaImage> {
     const glyphW = 5 * SCALE;
     const glyphH = 7 * SCALE;
     const baseX = 8 + index * slot + (slot - glyphW) / 2;
-    const baseY = (HEIGHT - glyphH) / 2 + randInt(-5, 5);
+    // 垂直居中，只做很小的上下浮动（幅度过大就会显得没居中）
+    const baseY = (HEIGHT - glyphH) / 2 + randInt(-3, 3);
     // 倾斜：每个字符不同角度，纯整数像素偏移，不引入模糊
-    const shear = (Math.random() * 0.36 - 0.18) * SCALE;
+    const shear = (Math.random() * 0.24 - 0.12) * SCALE;
     const yScale = SCALE;
 
     for (let row = 0; row < 7; row++) {

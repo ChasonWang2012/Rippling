@@ -27,6 +27,7 @@ import {
   softDeletePost,
   pinPost,
   createNotification,
+  notifyMentions,
   enrichPost,
   enrichPosts,
   addActivityPoints,
@@ -36,6 +37,18 @@ import type { ArchiveEnv } from "../utils/archive";
 import type { CurrentUser } from "../utils/permission";
 import { checkRateLimit } from "../utils/rate-limit";
 import { checkImageCaptcha, CAPTCHA_INVALID } from "../utils/captcha-guard";
+/**
+ * 取用户展示名（通知 / @ 提醒文案用）
+ *
+ * 查不到时退回「用户」，不因为资料缺失挡住发帖。
+ */
+async function resolveUsername(db: D1Database, userId: string): Promise<string> {
+  const row = await db
+    .prepare("SELECT username FROM user_profile WHERE userId = ?")
+    .bind(userId)
+    .first<{ username: string }>();
+  return row?.username ?? "用户";
+}
 import {
   PERM_CREATE_POST,
   PERM_COMMENT,
@@ -187,6 +200,17 @@ postRoutes.post("/", requirePermission(PERM_CREATE_POST), async (c) => {
       NOT_FOUND.statusCode as any
     );
   }
+
+  // @ 提醒：正文里 @用户名 → 给对方一条通知（自己、匿名自己都不算）
+  await notifyMentions(c.env.DB, {
+    content,
+    fromUserId: user.id,
+    // 匿名发布不泄露真名
+    fromName: data.authorVisible === false ? "匿名用户" : await resolveUsername(c.env.DB, user.id),
+    targetType: "post",
+    targetId: id,
+    targetLabel: "帖子",
+  });
 
   // 活跃度：发帖 +5
   await addActivityPoints(c.env.DB, user.id, ACTIVITY_POINTS.createPost);
@@ -387,14 +411,14 @@ postRoutes.post("/comment", requirePermission(PERM_COMMENT), async (c) => {
     .bind(parentId)
     .first<{ authorId: string; parentId: string | null }>();
 
-  if (parent && parent.authorId !== user.id) {
-    // 获取当前用户 username
-    const profile = await c.env.DB
-      .prepare("SELECT username FROM user_profile WHERE userId = ?")
-      .bind(user.id)
-      .first<{ username: string }>();
-    const username = profile?.username ?? "用户";
+  // 评论通知与 @ 提醒都要用到作者名，统一查一次
+  const username = await resolveUsername(c.env.DB, user.id);
+  /** 本次评论的正文是否匿名署名 */
+  const anonymous = (body.authorVisible as boolean) === false;
+  /** 已经会收到通知的人（自己不提醒自己，父级作者不再重复提醒） */
+  const notified: string[] = [user.id];
 
+  if (parent && parent.authorId !== user.id) {
     // 判断父级是帖子还是评论
     const isParentPost = !parent.parentId; // parentId 为 null = 顶级帖
     const targetType = isParentPost ? "post" : "comment";
@@ -407,7 +431,19 @@ postRoutes.post("/comment", requirePermission(PERM_COMMENT), async (c) => {
       targetId: parentId,
       content: `${username} 评论了你的${targetLabel}`,
     });
+    notified.push(parent.authorId);
   }
+
+  // @ 提醒：跳转到这条评论本身（评论详情页会带上父级链）
+  await notifyMentions(c.env.DB, {
+    content,
+    fromUserId: user.id,
+    fromName: anonymous ? "匿名用户" : username,
+    targetType: "comment",
+    targetId: id,
+    targetLabel: "评论",
+    excludeUserIds: notified,
+  });
 
   // 活跃度：评论 +2
   await addActivityPoints(c.env.DB, user.id, ACTIVITY_POINTS.createComment);

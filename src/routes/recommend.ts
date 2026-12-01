@@ -24,6 +24,7 @@ import {
   unpinItem,
   listActivePinned,
   listPinnedRefs,
+  listHotPosts,
 } from "../db";
 import type { CurrentUser } from "../utils/permission";
 import { PERM_PIN_POST } from "../shared/permissions";
@@ -86,6 +87,32 @@ recommendRoutes.get("/", async (c) => {
       nextCursor: result.nextCursor,
     },
   });
+});
+
+// ------------------------------------------------------------
+//  GET /hot — 24 小时热帖
+// ------------------------------------------------------------
+
+recommendRoutes.get("/hot", async (c) => {
+  const user = c.get("user");
+
+  // 时间窗和条数都给个上限，防止被当成全表扫描的入口
+  const hoursRaw = Number(c.req.query("hours") ?? 24);
+  const hours = Number.isFinite(hoursRaw) ? Math.min(Math.max(hoursRaw, 1), 168) : 24;
+
+  const limitRaw = Number(c.req.query("limit") ?? 30);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 50) : 30;
+
+  try {
+    const result = await listHotPosts(c.env.DB, user, hours, limit);
+    return c.json({ success: true, data: { items: result.items, hours } });
+  } catch (err) {
+    console.error("[recommend] 热榜查询失败:", err);
+    return c.json(
+      { success: false, error: { code: INTERNAL_ERROR.code, message: "热榜加载失败，稍后再试" } },
+      INTERNAL_ERROR.statusCode as any
+    );
+  }
 });
 
 // ------------------------------------------------------------

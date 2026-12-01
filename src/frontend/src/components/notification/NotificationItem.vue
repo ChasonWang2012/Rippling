@@ -1,7 +1,7 @@
 <!--
   通知列表项
 
-  按通知类型显示图标（评论 / 关注 / 系统）；
+  按通知类型显示图标（评论 / @提醒 / 关注 / 系统）；
   点击条目跳转对应内容，右侧删除按钮直接已读。
 -->
 <script setup lang="ts">
@@ -26,6 +26,8 @@ const icon = computed(() => {
   switch (props.notification.type) {
     case "comment":
       return "comment";
+    case "mention":
+      return "at";
     case "follow":
       return "user";
     default:
@@ -37,6 +39,8 @@ const icon = computed(() => {
 const iconClass = computed(() => {
   switch (props.notification.type) {
     case "comment":
+      return "text-primary";
+    case "mention":
       return "text-primary";
     case "follow":
       return "text-accent";

@@ -4,6 +4,7 @@
  * 路由表（挂载前缀 /api/checkin）：
  *   GET  /   今日运势与打卡状态（登录即可）
  *   POST /   打卡（每天一次，+2 活跃度）
+ *   GET  /leaderboard  打卡排行榜（week / total / streak）
  *
  * 签文服务端生成、按 (userId, 日期) 固定，前端无法重抽。
  */
@@ -11,7 +12,13 @@
 import { Hono } from "hono";
 import type { CloudflareEnv } from "../auth";
 import type { AppContextVars } from "../middleware/auth";
-import { getCheckinState, performCheckin, CHECKIN_POINTS } from "../db";
+import {
+  getCheckinState,
+  performCheckin,
+  getCheckinLeaderboard,
+  CHECKIN_POINTS,
+  type LeaderboardRange,
+} from "../db";
 import { checkRateLimit } from "../utils/rate-limit";
 import { computeNameColor, loadNameColors } from "../utils/userLevel";
 import { UNAUTHORIZED, RATE_LIMITED, INTERNAL_ERROR } from "../utils/errors";
@@ -97,6 +104,34 @@ checkinRoutes.post("/", async (c) => {
     console.error("[checkin] 打卡失败:", err);
     return c.json(
       { success: false, error: { code: INTERNAL_ERROR.code, message: "打卡失败，稍后再试" } },
+      INTERNAL_ERROR.statusCode as any
+    );
+  }
+});
+
+// ------------------------------------------------------------
+//  GET /leaderboard  — 打卡排行榜
+//
+//  range：week 近 7 天 / total 累计 / streak 当前连签
+//  登录用户额外拿到自己的名次（未上榜为 null）。
+// ------------------------------------------------------------
+
+checkinRoutes.get("/leaderboard", async (c) => {
+  const rawRange = (c.req.query("range") ?? "week").toLowerCase();
+  const range: LeaderboardRange =
+    rawRange === "total" || rawRange === "streak" ? rawRange : "week";
+
+  const rawLimit = Number(c.req.query("limit"));
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 30;
+
+  try {
+    const user = c.get("user");
+    const result = await getCheckinLeaderboard(c.env.DB, range, limit, user?.id);
+    return c.json({ success: true, data: result });
+  } catch (err) {
+    console.error("[checkin] 排行榜查询失败:", err);
+    return c.json(
+      { success: false, error: { code: INTERNAL_ERROR.code, message: "排行榜加载失败，稍后再试" } },
       INTERNAL_ERROR.statusCode as any
     );
   }

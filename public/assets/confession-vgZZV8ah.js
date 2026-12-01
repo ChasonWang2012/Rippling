@@ -1,0 +1,1 @@
+import{a0 as n,aw as o}from"./index-CUFS5BGj.js";function e(s=20,a=0){return n("/api/confession/list",{params:{limit:s,offset:a}})}function t(s){return n("/api/confession",{params:{id:s}})}function r(s){return o("/api/confession",{content:s})}export{t as a,r as c,e as g};

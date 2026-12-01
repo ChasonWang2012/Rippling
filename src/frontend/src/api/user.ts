@@ -15,6 +15,7 @@ import type {
   UserPostsData,
   UserCommentsData,
   UserDevice,
+  MentionCandidate,
 } from "../types";
 
 /** 获取当前会话（游客返回 null） */
@@ -32,6 +33,17 @@ export function getUserProfile(userId: string): Promise<UserPublicProfile> {
   });
 }
 
+/**
+ * @ 联想：按前缀搜用户名（评论框里打 @ 时用）
+ *
+ * 只返回 userId + username，够拼 `@名字` 即可。
+ */
+export function searchMentionCandidates(q: string): Promise<MentionCandidate[]> {
+  return apiGet<MentionCandidate[]>("/api/user/mention", {
+    params: { q },
+    silentError: true,
+  });
+}
 /** 用户的帖子列表（公开 + 权限过滤 + enrichment，分页） */
 export function getUserPosts(
   userId: string,

@@ -6,6 +6,7 @@
  *
  * 通知类型：
  *   - comment: 评论/回复通知
+ *   - mention: @ 提醒通知
  *   - follow:  关注通知
  *   - system:  系统通知
  */
@@ -30,7 +31,7 @@ export interface NotificationInfo {
 /** 创建通知的参数 */
 export interface CreateNotificationData {
   userId: string;
-  type: "comment" | "follow" | "system";
+  type: "comment" | "mention" | "follow" | "system";
   targetType?: string;
   targetId?: string;
   content: string;

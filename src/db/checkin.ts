@@ -15,6 +15,7 @@ import {
   YI_POOL,
   type DailyFortune,
 } from "../utils/fortune";
+import { computeNameColor, loadNameColors } from "../utils/userLevel";
 import { generateUUID } from "../utils/uuid";
 import { nowISO } from "../utils/time";
 
@@ -214,4 +215,217 @@ export async function performCheckin(
     already: false,
     gained: CHECKIN_POINTS,
   };
+}
+
+// ============================================================
+//  打卡排行榜
+// ============================================================
+
+/** 榜单口径：近 7 天 / 累计 / 当前连签 */
+export type LeaderboardRange = "week" | "total" | "streak";
+
+/** 榜单里的一行 */
+export interface LeaderboardEntry {
+  userId: string;
+  username: string;
+  /** 口径对应的数值：打卡天数 / 累计天数 / 连签天数 */
+  value: number;
+  /** 展示名颜色（管理员紫、普通用户按购买档位） */
+  nameColor: string;
+}
+
+/** 榜单结果 */
+export interface LeaderboardResult {
+  range: LeaderboardRange;
+  /** 统计起点（YYYY-MM-DD），累计榜为 null */
+  since: string | null;
+  entries: LeaderboardEntry[];
+  /** 我的排名（未上榜为 null） */
+  me: { rank: number; value: number } | null;
+}
+
+/** 日期往前推 n 天（YYYY-MM-DD，纯日期用 UTC 计算不会错） */
+function shiftDate(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map((v) => Number(v));
+  return new Date(Date.UTC(y, m - 1, d) + days * 86400000).toISOString().slice(0, 10);
+}
+
+/** 周榜口径：含今天在内的最近 7 天（滚动窗口，不是自然周） */
+const WEEK_DAYS = 7;
+
+/**
+ * 拉打卡榜单
+ *
+ * 三个口径共用一套返回结构，只是聚合方式不同：
+ *   week   近 7 天打卡天数
+ *   total  历史累计打卡天数
+ *   streak 当前连签（昨天也打过才算还连着，断了就下榜）
+ *
+ * @param userId 当前用户，用来算「我的排名」，游客可不传
+ */
+export async function getCheckinLeaderboard(
+  db: D1Database,
+  range: LeaderboardRange,
+  limit = 50,
+  userId?: string
+): Promise<LeaderboardResult> {
+  const today = todayInChina();
+  const weekSince = shiftDate(today, -(WEEK_DAYS - 1));
+  // 连签榜：昨天打过卡的人仍算「连着」，今天还没打卡不会掉榜
+  const aliveSince = shiftDate(today, -1);
+  const since = range === "week" ? weekSince : range === "streak" ? aliveSince : null;
+
+  // --- 1. 取榜单主体 ---
+  let rows: Array<{ userId: string; value: number }> = [];
+
+  if (range === "week") {
+    const res = await db
+      .prepare(
+        `SELECT userId, COUNT(*) AS value
+         FROM user_checkin
+         WHERE checkinDate >= ?
+         GROUP BY userId
+         ORDER BY value DESC, MAX(createdAt) ASC
+         LIMIT ?`
+      )
+      .bind(weekSince, limit)
+      .all<{ userId: string; value: number }>();
+    rows = res.results;
+  } else if (range === "total") {
+    const res = await db
+      .prepare(
+        `SELECT userId, COUNT(*) AS value
+         FROM user_checkin
+         GROUP BY userId
+         ORDER BY value DESC, MAX(createdAt) ASC
+         LIMIT ?`
+      )
+      .bind(limit)
+      .all<{ userId: string; value: number }>();
+    rows = res.results;
+  } else {
+    // 每人取最新一条的 streak，再看这条是否还「活着」
+    const res = await db
+      .prepare(
+        `SELECT c.userId AS userId, c.streak AS value
+         FROM user_checkin c
+         JOIN (SELECT userId, MAX(checkinDate) AS lastDate
+               FROM user_checkin GROUP BY userId) m
+           ON c.userId = m.userId AND c.checkinDate = m.lastDate
+         WHERE c.checkinDate >= ?
+         ORDER BY value DESC, c.checkinDate DESC
+         LIMIT ?`
+      )
+      .bind(aliveSince, limit)
+      .all<{ userId: string; value: number }>();
+    rows = res.results;
+  }
+
+  // --- 2. 补用户名与颜色（一次批量查询，无 N+1） ---
+  const palette = await loadNameColors(db).catch(() => null);
+  const profiles = new Map<string, { username: string; nameColor: string }>();
+
+  if (rows.length > 0) {
+    const placeholders = rows.map(() => "?").join(", ");
+    const res = await db
+      .prepare(
+        `SELECT userId, username, permissions, colorTier
+         FROM user_profile
+         WHERE userId IN (${placeholders}) AND isDeactivated = 0`
+      )
+      .bind(...rows.map((r) => r.userId))
+      .all<{ userId: string; username: string; permissions: number; colorTier: number }>();
+
+    for (const p of res.results) {
+      profiles.set(p.userId, {
+        username: p.username,
+        nameColor: palette
+          ? computeNameColor(BigInt(p.permissions ?? 0), palette, false, p.colorTier ?? 0)
+          : "#64748B",
+      });
+    }
+  }
+
+  // 注销用户查不到资料 → 直接不上榜
+  const entries: LeaderboardEntry[] = [];
+  for (const row of rows) {
+    const profile = profiles.get(row.userId);
+    if (!profile) continue;
+    entries.push({
+      userId: row.userId,
+      username: profile.username,
+      value: Number(row.value) || 0,
+      nameColor: profile.nameColor,
+    });
+  }
+
+  // --- 3. 我的排名（不在前 limit 名里也要算得出来） ---
+  let me: { rank: number; value: number } | null = null;
+
+  if (userId) {
+    if (range === "week") {
+      const mine = await db
+        .prepare("SELECT COUNT(*) AS v FROM user_checkin WHERE userId = ? AND checkinDate >= ?")
+        .bind(userId, weekSince)
+        .first<{ v: number }>();
+      const value = Number(mine?.v ?? 0);
+      if (value > 0) {
+        const rank = await db
+          .prepare(
+            `SELECT COUNT(*) AS c FROM (
+               SELECT userId, COUNT(*) AS v FROM user_checkin
+               WHERE checkinDate >= ? GROUP BY userId
+             ) WHERE v > ?`
+          )
+          .bind(weekSince, value)
+          .first<{ c: number }>();
+        me = { rank: Number(rank?.c ?? 0) + 1, value };
+      }
+    } else if (range === "total") {
+      const mine = await db
+        .prepare("SELECT COUNT(*) AS v FROM user_checkin WHERE userId = ?")
+        .bind(userId)
+        .first<{ v: number }>();
+      const value = Number(mine?.v ?? 0);
+      if (value > 0) {
+        const rank = await db
+          .prepare(
+            `SELECT COUNT(*) AS c FROM (
+               SELECT userId, COUNT(*) AS v FROM user_checkin GROUP BY userId
+             ) WHERE v > ?`
+          )
+          .bind(value)
+          .first<{ c: number }>();
+        me = { rank: Number(rank?.c ?? 0) + 1, value };
+      }
+    } else {
+      const mine = await db
+        .prepare(
+          `SELECT streak AS v FROM user_checkin
+           WHERE userId = ? AND checkinDate >= ?
+           ORDER BY checkinDate DESC LIMIT 1`
+        )
+        .bind(userId, aliveSince)
+        .first<{ v: number }>();
+      const value = Number(mine?.v ?? 0);
+      if (value > 0) {
+        const rank = await db
+          .prepare(
+            `SELECT COUNT(*) AS c FROM (
+               SELECT c.userId AS userId, c.streak AS v
+               FROM user_checkin c
+               JOIN (SELECT userId, MAX(checkinDate) AS lastDate
+                     FROM user_checkin GROUP BY userId) m
+                 ON c.userId = m.userId AND c.checkinDate = m.lastDate
+               WHERE c.checkinDate >= ?
+             ) WHERE v > ?`
+          )
+          .bind(aliveSince, value)
+          .first<{ c: number }>();
+        me = { rank: Number(rank?.c ?? 0) + 1, value };
+      }
+    }
+  }
+
+  return { range, since, entries, me };
 }

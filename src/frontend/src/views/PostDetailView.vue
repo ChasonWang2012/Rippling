@@ -31,6 +31,7 @@ import {
   togglePinPost,
 } from "../api/post";
 import { toggleLike } from "../api/like";
+import { checkFavorited, toggleFavorite } from "../api/favorite";
 import { getFollowStatus } from "../api/follow";
 import { getUserProfile } from "../api/user";
 import { getBlockDetail } from "../api/block";
@@ -69,6 +70,8 @@ const commentsLoading = ref(false);
 const commentsError = ref(false);
 
 /** 点赞本地状态（加载后由后端附加字段初始化） */
+const favorited = ref(false);
+const favoriteBusy = ref(false);
 const liked = ref(false);
 const likeCount = ref(0);
 const likeBusy = ref(false);
@@ -197,6 +200,7 @@ async function load(): Promise<void> {
     // 并行发起附属查询（失败不影响正文展示）
     void loadComments();
     void loadRelations();
+    void loadFavoriteState();
   } catch {
     error.value = true;
   } finally {
@@ -266,6 +270,31 @@ function requireLogin(): boolean {
   if (auth.isLoggedIn) return true;
   router.push({ path: "/login", query: { redirect: route.fullPath } });
   return false;
+}
+
+/** 查询收藏状态（未登录不请求） */
+async function loadFavoriteState(): Promise<void> {
+  if (!auth.isLoggedIn) return;
+  try {
+    favorited.value = (await checkFavorited("post", postId)).favorited;
+  } catch {
+    favorited.value = false;
+  }
+}
+
+/** 收藏 / 取消收藏 */
+async function onToggleFavorite(): Promise<void> {
+  if (!requireLogin() || favoriteBusy.value) return;
+  favoriteBusy.value = true;
+  try {
+    const result = await toggleFavorite("post", postId);
+    favorited.value = result.favorited;
+    showToast(result.favorited ? "已收藏" : "已取消收藏", "success", 1200);
+  } catch {
+    // client.ts 已自动 Toast
+  } finally {
+    favoriteBusy.value = false;
+  }
 }
 
 /** 点赞 / 取消赞 */
@@ -515,6 +544,17 @@ onMounted(load);
           >
             <AppSvgIcon name="thumbUp" :size="16" />
             {{ formatNumber(likeCount) }}
+          </button>
+
+          <button
+            type="button"
+            class="flex items-center gap-1 transition-colors"
+            :class="favorited ? 'text-accent' : ''"
+            :disabled="favoriteBusy"
+            @click="onToggleFavorite"
+          >
+            <AppSvgIcon name="star" :size="16" :style="{ fill: favorited ? 'currentColor' : 'none' }" />
+            {{ favorited ? "已收藏" : "收藏" }}
           </button>
           <span class="flex items-center gap-1">
             <AppSvgIcon name="comment" :size="16" />

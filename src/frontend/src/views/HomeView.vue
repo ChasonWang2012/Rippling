@@ -14,15 +14,17 @@ import { useRouter } from "vue-router";
 import FeedItem from "../components/post/FeedItem.vue";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
 import AdCarousel from "../components/home/AdCarousel.vue";
+import FortuneShareDialog from "../components/home/FortuneShareDialog.vue";
 import Collapse from "../components/common/Collapse.vue";
 import FeedSkeleton from "../components/common/FeedSkeleton.vue";
 import EmptyState from "../components/common/EmptyState.vue";
 import ErrorState from "../components/common/ErrorState.vue";
-import { getRecommendFeed } from "../api/recommend";
+import { getRecommendFeed, getHotFeed } from "../api/recommend";
 import { getBootstrap } from "../api/bootstrap";
 import { getCheckin, doCheckin, type CheckinState } from "../api/checkin";
 import { showToast } from "../utils/toast";
 import { toCalendar } from "../utils/lunar";
+import type { FortuneCardData } from "../utils/fortuneCard";
 import { useThemeStore } from "../stores/theme";
 import type { SiteConfigHomeAd } from "../types";
 import { setTourFirstPostId } from "../utils/onboarding";
@@ -69,6 +71,9 @@ async function loadAd(): Promise<void> {
 const checkin = ref<CheckinState | null>(null);
 const checkinLoading = ref(false);
 
+/** 运势分享卡弹窗 */
+const shareOpen = ref(false);
+
 /**
  * 今天（按北京时间取）
  *
@@ -99,6 +104,29 @@ const fortuneColor = computed(() => {
   if (f.group === "bad") return theme.preset === "dark" ? "#D1D5DB" : "#111827";
   if (f.group === "neutral") return "#16A34A";
   return "#DC2626";
+});
+
+/** 分享卡数据：未打卡（没有签文）时为 null，按钮也就无从点开 */
+const shareData = computed<FortuneCardData | null>(() => {
+  const f = checkin.value?.fortune;
+  if (!f) return null;
+
+  return {
+    username: auth.username ?? "我",
+    nameColor: checkin.value?.nameColor ?? "#0F172A",
+    levelName: f.levelName,
+    group: f.group,
+    comment: f.comment,
+    fullDate: today.value.fullDate,
+    week: today.value.week,
+    lunarText: today.value.lunarText,
+    yi: f.yi,
+    ji: f.ji,
+    streak: checkin.value?.streak ?? 0,
+    activityPoints: checkin.value?.activityPoints ?? 0,
+    siteName: theme.siteName,
+    siteUrl: window.location.host,
+  };
 });
 
 /** 加载今日运势（未登录不请求） */
@@ -243,8 +271,56 @@ async function loadMore(): Promise<void> {
   }
 }
 
+// ------------------------------------------------------------
+//  24 小时热榜
+// ------------------------------------------------------------
+
+/** 当前榜单：推荐 / 24h 热榜 */
+const feedTab = ref<"recommend" | "hot">("recommend");
+const hotItems = ref<RecommendItem[]>([]);
+const hotLoading = ref(false);
+const hotLoaded = ref(false);
+const hotError = ref(false);
+/** 24 小时内太冷清，退回近 7 天（列表顶部会提示） */
+const hotFallback = ref(false);
+
+/** 拉热榜（只在首次切过去时请求，之后靠刷新按钮） */
+async function loadHot(): Promise<void> {
+  if (hotLoading.value) return;
+  hotLoading.value = true;
+  hotError.value = false;
+  try {
+    const data = await getHotFeed();
+    hotItems.value = data.items ?? [];
+    hotFallback.value = false;
+
+    // 新站/冷清时段 24 小时榜会空着，退回近 7 天并提示，避免整页空白
+    if (hotItems.value.length === 0) {
+      const wider = await getHotFeed(168);
+      hotItems.value = wider.items ?? [];
+      hotFallback.value = hotItems.value.length > 0;
+    }
+    hotLoaded.value = true;
+  } catch {
+    hotError.value = true;
+  } finally {
+    hotLoading.value = false;
+  }
+}
+
+/** 切换榜单（第一次进热榜才拉数据） */
+function switchTab(tab: "recommend" | "hot"): void {
+  feedTab.value = tab;
+  if (tab === "hot" && !hotLoaded.value) void loadHot();
+}
+
 /** 刷新（重新加载第一页） */
 function refresh(): void {
+  // 热榜自己不缓存，刷新就是重新算一次
+  if (feedTab.value === "hot") {
+    void loadHot();
+    return;
+  }
   pinnedTouched.value = false;
   void loadFeed();
 }
@@ -331,36 +407,51 @@ function goCreatePost(): void {
 <template>
   <div class="px-3 pb-24 pt-3">
     <!-- 首排：左广告 2:1 + 右运势 1:1，整排 3:1 占满一行 -->
+    <!-- container-type：卡内字号统一用 cqw，跟着整排宽度等比缩放，窄屏也不会挤爆 -->
     <div
       class="flex items-stretch gap-2"
-      :style="ad.enabled ? 'aspect-ratio: 3 / 1' : undefined"
+      :style="{ containerType: 'inline-size', ...(ad.enabled ? { aspectRatio: '3 / 1' } : {}) }"
     >
       <AdCarousel v-if="ad.enabled" :ad="ad" fill class="min-w-0 flex-[2]" />
 
       <!-- 右侧：就是运势卡（用户名 / 日期农历 / 吉凶 / 宜忌 / 打卡） -->
       <div
-        class="flex min-w-0 flex-1 flex-col rounded-xl border border-line bg-surface px-1.5 py-1.5 text-center"
+        class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface text-center"
         :class="ad.enabled ? '' : 'aspect-square w-[7.5rem] shrink-0'"
+        style="padding: clamp(4px, 1.1cqw, 18px)"
       >
         <p
-          class="truncate text-[10px] font-semibold leading-tight"
-          :style="{ color: auth.isLoggedIn ? nameColor : 'var(--c-text-soft)' }"
+          class="truncate text-[11px] font-semibold leading-tight"
+          :style="{
+            color: auth.isLoggedIn ? nameColor : 'var(--c-text-soft)',
+            fontSize: 'clamp(9px, 3cqw, 20px)',
+          }"
         >
           {{ auth.isLoggedIn ? (auth.username ?? "我") : "未登录" }}
         </p>
-        <p class="text-[8px] leading-tight text-ink-soft">
+        <p
+          class="truncate text-[9px] leading-tight text-ink-soft"
+          style="margin-top: clamp(2px, 0.55cqw, 9px); font-size: clamp(7.5px, 2.46cqw, 16px)"
+        >
           {{ today.shortDate }} {{ today.week }} · {{ today.lunarText }}
         </p>
 
         <!-- 未打卡：签文不揭晓 -->
         <template v-if="!checkin?.fortune">
           <div class="flex flex-1 flex-col items-center justify-center">
-            <span class="text-xl font-bold leading-none text-ink-soft">？</span>
-            <span class="mt-0.5 text-[8px] leading-tight text-ink-soft">打卡后揭晓</span>
+            <span
+              class="text-[24px] font-bold leading-none text-ink-soft"
+              style="font-size: clamp(18px, 6.56cqw, 44px)"
+            >？</span>
+            <span
+              class="text-[9px] leading-tight text-ink-soft"
+              style="margin-top: clamp(4px, 1.09cqw, 14px); font-size: clamp(7.5px, 2.46cqw, 16px)"
+            >打卡后揭晓</span>
           </div>
           <button
             type="button"
-            class="w-full rounded-md bg-primary py-1 text-[9px] font-medium leading-tight text-white disabled:opacity-60"
+            class="w-full rounded-md bg-primary text-[10px] font-medium leading-tight text-white disabled:opacity-60"
+            style="padding: 0.82cqw 0; font-size: clamp(8px, 2.73cqw, 18px)"
             :disabled="checkinLoading"
             @click="submitCheckin"
           >
@@ -377,46 +468,98 @@ function goCreatePost(): void {
         <!-- 已打卡：完整运势直接在框里 -->
         <template v-else>
           <p
-            class="mt-0.5 text-[15px] font-bold leading-none"
-            :style="{ color: fortuneColor }"
+            class="text-[18px] font-bold leading-none"
+            :style="{ color: fortuneColor, marginTop: '1.09cqw', fontSize: 'clamp(15px, 4.92cqw, 34px)' }"
           >
             § {{ checkin.fortune.levelName }} §
           </p>
 
-          <div class="mt-0.5 grid flex-1 grid-cols-2 gap-x-1 text-left">
-            <div class="min-w-0 space-y-0.5">
-              <p v-for="item in checkin.fortune.yi" :key="`yi-${item.name}`" class="leading-none">
-                <span class="text-[8px] font-semibold text-[#DC2626]">宜</span>
-                <span class="text-[9px] font-medium">{{ item.name }}</span>
-                <span class="block truncate text-[8px] leading-tight text-ink-soft">
+          <div
+            class="grid flex-1 grid-cols-2 items-center text-center"
+            style="margin-top: clamp(4px, 1.09cqw, 14px); column-gap: clamp(4px, 1.09cqw, 20px)"
+          >
+            <div class="flex min-w-0 flex-col" style="row-gap: clamp(4px, 1.09cqw, 14px)">
+              <p v-for="item in checkin.fortune.yi" :key="`yi-${item.name}`" class="leading-tight">
+                <span
+                  class="text-[9px] font-semibold text-[#DC2626]"
+                  style="font-size: clamp(7.5px, 2.46cqw, 16px)"
+                >宜</span>
+                <span
+                  class="text-[10px] font-medium"
+                  style="margin-left: 0.55cqw; font-size: clamp(8px, 2.73cqw, 18px)"
+                >{{ item.name }}</span>
+                <span
+                  class="block truncate text-[8px] leading-tight text-ink-soft"
+                  style="font-size: clamp(6.5px, 2.19cqw, 13px)"
+                >
                   {{ item.tip }}
                 </span>
               </p>
             </div>
-            <div class="min-w-0 space-y-0.5">
-              <p v-for="item in checkin.fortune.ji" :key="`ji-${item.name}`" class="leading-none">
-                <span class="text-[8px] font-semibold text-ink-soft">忌</span>
-                <span class="text-[9px] font-medium">{{ item.name }}</span>
-                <span class="block truncate text-[8px] leading-tight text-ink-soft">
+            <div class="flex min-w-0 flex-col" style="row-gap: clamp(4px, 1.09cqw, 14px)">
+              <p v-for="item in checkin.fortune.ji" :key="`ji-${item.name}`" class="leading-tight">
+                <span
+                  class="text-[9px] font-semibold text-ink-soft"
+                  style="font-size: clamp(7.5px, 2.46cqw, 16px)"
+                >忌</span>
+                <span
+                  class="text-[10px] font-medium"
+                  style="margin-left: 0.55cqw; font-size: clamp(8px, 2.73cqw, 18px)"
+                >{{ item.name }}</span>
+                <span
+                  class="block truncate text-[8px] leading-tight text-ink-soft"
+                  style="font-size: clamp(6.5px, 2.19cqw, 13px)"
+                >
                   {{ item.tip }}
                 </span>
               </p>
             </div>
           </div>
 
-          <p class="text-[8px] leading-tight text-ink-soft">
-            连签 {{ checkin.streak }} 天 · 活跃 {{ checkin.activityPoints }}
-          </p>
+          <div
+            class="flex items-center justify-center gap-1 text-ink-soft"
+            style="margin-top: clamp(2px, 0.55cqw, 9px); font-size: clamp(7.5px, 2.46cqw, 16px)"
+          >
+            <span class="truncate">
+              连签 {{ checkin.streak }} 天 · 活跃 {{ checkin.activityPoints }}
+            </span>
+            <button
+              type="button"
+              class="shrink-0 rounded px-1 font-medium text-primary transition-colors active:bg-primary/10"
+              aria-label="分享今日运势"
+              @click="shareOpen = true"
+            >
+              分享
+            </button>
+          </div>
         </template>
       </div>
     </div>
 
-    <!-- 顶部工具行：刷新 -->
-    <div class="mb-2 flex items-center justify-end">
+    <!-- 顶部工具行：榜单切换 + 刷新 -->
+    <div class="mb-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-0.5 rounded-full bg-surface p-0.5 text-xs">
+        <button
+          type="button"
+          class="rounded-full px-2.5 py-1 transition-colors"
+          :class="feedTab === 'recommend' ? 'bg-primary text-white' : 'text-ink-soft'"
+          @click="switchTab('recommend')"
+        >
+          推荐
+        </button>
+        <button
+          type="button"
+          class="rounded-full px-2.5 py-1 transition-colors"
+          :class="feedTab === 'hot' ? 'bg-primary text-white' : 'text-ink-soft'"
+          @click="switchTab('hot')"
+        >
+          24h 热榜
+        </button>
+      </div>
       <button
         type="button"
         class="flex items-center gap-1 rounded-full px-2 py-1 text-xs text-ink-soft transition-colors active:text-primary"
-        :disabled="loading"
+        :disabled="feedTab === 'hot' ? hotLoading : loading"
         @click="refresh"
       >
         <AppSvgIcon name="refresh" :size="14" />
@@ -425,10 +568,10 @@ function goCreatePost(): void {
     </div>
 
     <!-- 首屏用骨架而不是转圈：形状先出来，内容到位时几乎不跳 -->
-    <FeedSkeleton v-if="loading" />
-    <ErrorState v-else-if="error" @retry="loadFeed" />
+    <FeedSkeleton v-if="feedTab === 'recommend' && loading" />
+    <ErrorState v-else-if="feedTab === 'recommend' && error" @retry="loadFeed" />
 
-    <template v-else>
+    <template v-else-if="feedTab === 'recommend'">
       <!-- 置顶区（可折叠） -->
       <section v-if="pinned.length > 0" data-tour="home-pinned" class="mb-3">
         <button
@@ -478,6 +621,34 @@ function goCreatePost(): void {
       </div>
     </template>
 
+    <!-- 24 小时热榜（一次性返回，不分页） -->
+    <template v-else>
+      <FeedSkeleton v-if="hotLoading" />
+      <ErrorState v-else-if="hotError" @retry="loadHot" />
+
+      <template v-else>
+        <p
+          v-if="hotFallback"
+          class="mb-2 rounded-lg bg-surface px-3 py-2 text-[11px] text-ink-soft"
+        >
+          24 小时内还没有新帖，下面是近 7 天的热帖
+        </p>
+
+        <section v-if="hotItems.length > 0" class="space-y-3">
+          <FeedItem
+            v-for="item in hotItems"
+            :key="`hot-${item.type}-${item.id}`"
+            :item="item"
+          />
+        </section>
+
+        <EmptyState
+          v-else
+          text="最近 24 小时还没有热帖，去发一篇抢个榜首？"
+        />
+      </template>
+    </template>
+
     <!-- 悬浮发帖按钮（位于最顶层，避开底部导航栏） -->
     <button
       type="button"
@@ -490,5 +661,11 @@ function goCreatePost(): void {
       <AppSvgIcon name="plusSquare" :size="22" />
     </button>
 
+    <!-- 运势分享卡（打卡后才有数据） -->
+    <FortuneShareDialog
+      :open="shareOpen"
+      :data="shareData"
+      @close="shareOpen = false"
+    />
   </div>
 </template>

@@ -169,7 +169,17 @@ export {
 export type { BlockBlacklistInfo } from "./block";
 
 // 推荐流
-export { listRecommendations } from "./recommend";
+export { listRecommendations, listHotPosts } from "./recommend";
+
+// 收藏夹
+export {
+  toggleFavorite,
+  isFavorited,
+  listFavoritedKeys,
+  listFavoritePosts,
+  FAVORITE_TARGET_TYPES,
+} from "./favorite";
+export type { FavoriteItem } from "./favorite";
 
 // 置顶
 export { pinItem, unpinItem, listActivePinned, listPinnedRefs } from "./pinned";
@@ -193,6 +203,10 @@ export {
   deleteNotification,
 } from "./notification";
 
+// @ 提醒
+export { notifyMentions, resolveMentionTargets } from "./mention";
+export type { MentionTarget } from "./mention";
+
 // 活跃度与名字颜色档位
 export {
   ACTIVITY_POINTS,
@@ -211,6 +225,10 @@ export {
   CHECKIN_POINTS,
   getCheckinState,
   performCheckin,
+  getCheckinLeaderboard,
   type CheckinState,
   type CheckinResult,
+  type LeaderboardEntry,
+  type LeaderboardRange,
+  type LeaderboardResult,
 } from "./checkin";

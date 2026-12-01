@@ -460,6 +460,100 @@ export async function listRecommendations(
   return { items: page, nextCursor };
 }
 
+/**
+ * 24 小时热帖榜
+ *
+ * 与推荐流的区别：
+ *   - 只在时间窗内（默认 24 小时）取内容，老帖不会长期霸榜
+ *   - 排序只看「互动量」：点赞 ×1 + 评论 ×2，再给一点新鲜度（时间衰减 ×1.5）
+ *   - 不加随机扰动（热榜要可解释、刷新不跳），也不做游标分页（一屏够用）
+ *
+ * 只算帖子：表白墙/大事记/投票的互动量太少，混进来会让榜单变得很空。
+ *
+ * @param hours - 时间窗（小时）
+ * @param limit - 最多返回条数
+ */
+export async function listHotPosts(
+  db: D1Database,
+  user: CurrentUser | null,
+  hours = 24,
+  limit = 30
+): Promise<RecommendResult> {
+  const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+
+  const posts = await db
+    .prepare(
+      `SELECT id, parentId, authorId, authorVisible, title, content, visibility, blockId, isPinned, createdAt
+       FROM post
+       WHERE parentId IS NULL AND isDeleted = 0 AND isArchived = 0 AND createdAt >= ?
+       ORDER BY createdAt DESC LIMIT ?`
+    )
+    .bind(since, FETCH_LIMIT)
+    .all<{
+      id: string;
+      parentId: string | null;
+      authorId: string;
+      authorVisible: number;
+      title: string | null;
+      content: string;
+      visibility: string;
+      blockId: string | null;
+      isPinned: number;
+      createdAt: string;
+    }>();
+
+  const filtered = await filterPostsByPermission(db, posts.results, user);
+  if (filtered.length === 0) return { items: [], nextCursor: null };
+
+  const ids = filtered.map((p) => p.id);
+
+  const [likeCounts, commentCounts, followSet, nameColors] = await Promise.all([
+    batchGetLikeCounts(db, [{ type: "post", ids }]),
+    batchGetCommentCounts(db, ids),
+    batchGetFollowStatus(db, user?.id ?? null, filtered.map((p) => p.authorId)),
+    loadNameColors(db),
+  ]);
+
+  const authors = await batchGetAuthors(db, filtered.map((p) => p.authorId), nameColors);
+
+  const items: RecommendItem[] = filtered.map((post) => {
+    const likeCount = likeCounts.get(`post:${post.id}`) ?? 0;
+    const commentCount = commentCounts.get(post.id) ?? 0;
+    // 评论比点赞更「重」，权重 2；新鲜度只做轻微加权，避免刚发的空帖压过讨论多的
+    const score = likeCount * 1 + commentCount * 2 + timeDecay(post.createdAt) * 1.5;
+
+    const showAuthor = post.authorVisible === 1 || can(user, PERM_VIEW_ANONYMOUS_IDENTITY);
+
+    return {
+      type: "post" as const,
+      id: post.id,
+      score,
+      data: {
+        id: post.id,
+        title: post.title,
+        content: post.content,
+        authorId: post.authorId,
+        author: showAuthor ? authors.get(post.authorId) ?? null : null,
+        authorVisible: post.authorVisible === 1,
+        isPinned: !!post.isPinned,
+        likeCount,
+        commentCount,
+        followed: followSet.has(post.authorId),
+        createdAt: post.createdAt,
+      },
+    };
+  });
+
+  // 分数降序；同分时新帖在前（讨论热度相同时优先看新的）
+  items.sort(
+    (a, b) =>
+      b.score - a.score ||
+      new Date(String(b.data.createdAt)).getTime() - new Date(String(a.data.createdAt)).getTime()
+  );
+
+  return { items: items.slice(0, limit), nextCursor: null };
+}
+
 // ============================================================
 //  内部辅助函数
 // ============================================================

@@ -5,6 +5,7 @@
  *   GET  /profile    用户公开资料（游客可见，不存在 → 404）
  *   GET  /posts      用户的帖子列表（公开，带权限过滤 + enrichment）
  *   GET  /comments   用户的评论列表（公开，带权限过滤 + enrichment）
+ *   GET  /mention    @ 联想（输入框里打 @ 时拉候选用户名）
  *   PUT  /username   修改用户名（modify_own_username，每月最多 4 次）
  *   PUT  /avatar     修改头像（登录即可，URL 写入 user.image）
  *   PUT  /badge      修改名字牌子（set_name_badge，0-7 字，无换行与控制字符）
@@ -180,6 +181,37 @@ userRoutes.get("/comments", async (c) => {
   const enriched = await enrichPosts(c.env.DB, comments, c.get("user"));
 
   return c.json({ success: true, data: { comments: enriched, total: enriched.length } });
+});
+
+// ============================================================
+//  GET /mention  — @ 联想候选用户名
+//
+//  只返回 userId + username，够输入框拼 `@名字` 就行；
+//  不做模糊全文搜索，前缀匹配（LIKE 'q%'）才能走索引、结果也更可预期。
+// ============================================================
+
+userRoutes.get("/mention", async (c) => {
+  const q = (c.req.query("q") ?? "").trim();
+  // 空查询回空数组：避免刚打一个 @ 就把全站用户吐出去
+  if (q.length === 0) return c.json({ success: true, data: [] });
+
+  const keyword = q.slice(0, 20);
+  // 转义 LIKE 通配符，防止用户输入 % 把全表捞出来
+  const escaped = keyword.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+  const rows = await c.env.DB
+    .prepare(
+      `SELECT userId, username
+       FROM user_profile
+       WHERE isDeactivated = 0
+         AND username LIKE ? ESCAPE '\\'
+       ORDER BY LENGTH(username), username
+       LIMIT 8`
+    )
+    .bind(`${escaped}%`)
+    .all<{ userId: string; username: string }>();
+
+  return c.json({ success: true, data: rows.results });
 });
 
 // ============================================================

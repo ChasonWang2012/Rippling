@@ -25,3 +25,4 @@ export { default as userRoutes } from "./user";
 export { default as setupRoutes } from "./setup";
 export { default as checkinRoutes } from "./checkin";
 export { default as captchaRoutes } from "./captcha";
+export { default as favoriteRoutes } from "./favorite";

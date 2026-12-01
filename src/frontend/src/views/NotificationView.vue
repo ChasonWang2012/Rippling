@@ -40,13 +40,13 @@ async function load(): Promise<void> {
 /**
  * 解析通知跳转目标
  *
- * comment：按 targetType 跳帖子 / 评论 / 大事记详情；
+ * comment / mention：按 targetType 跳帖子 / 评论 / 大事记详情；
  * follow：后端 targetId 存的是被关注者（即收件人自己），跳本人主页；
  * system：无跳转。
  */
 function resolveTarget(item: NotificationInfo): RouteLocationRaw | null {
   if (!item.targetId) return null;
-  if (item.type === "comment") {
+  if (item.type === "comment" || item.type === "mention") {
     switch (item.targetType) {
       case "post":
         return { name: "post-detail", params: { id: item.targetId } };

@@ -35,6 +35,8 @@ const LoginView = () => import("../views/LoginView.vue");
 const RegisterView = () => import("../views/RegisterView.vue");
 const NotificationView = () => import("../views/NotificationView.vue");
 const SettingsView = () => import("../views/SettingsView.vue");
+const FavoritesView = () => import("../views/FavoritesView.vue");
+const CheckinRankView = () => import("../views/CheckinRankView.vue");
 const AdminView = () => import("../views/AdminView.vue");
 const TimelineView = () => import("../views/TimelineView.vue");
 const TimelineDetailView = () => import("../views/TimelineDetailView.vue");
@@ -156,6 +158,18 @@ const routes: RouteRecordRaw[] = [
         name: "notifications",
         component: NotificationView,
         meta: { title: "通知", showBack: true, requiresAuth: true },
+      },
+      {
+        path: "favorites",
+        name: "favorites",
+        component: FavoritesView,
+        meta: { title: "我的收藏", showBack: true, requiresAuth: true },
+      },
+      {
+        path: "checkin-rank",
+        name: "checkin-rank",
+        component: CheckinRankView,
+        meta: { title: "打卡排行榜", showBack: true },
       },
       {
         path: "settings",

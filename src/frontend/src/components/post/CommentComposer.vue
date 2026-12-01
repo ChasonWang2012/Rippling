@@ -9,6 +9,8 @@ import { computed, ref } from "vue";
 import MarkdownRenderer from "../markdown/MarkdownRenderer.vue";
 import AppSvgIcon from "../layout/AppSvgIcon.vue";
 import ImageCaptcha from "../common/ImageCaptcha.vue";
+import MentionSuggestList from "../common/MentionSuggestList.vue";
+import { useMentionSuggest } from "../../composables/useMentionSuggest";
 import { showToast } from "../../utils/toast";
 
 const props = withDefaults(
@@ -40,6 +42,18 @@ const emit = defineEmits<{
 }>();
 
 const content = ref("");
+const textareaEl = ref<HTMLTextAreaElement | null>(null);
+
+/** @ 联想：输入 @ 后弹候选用户名 */
+const {
+  open: mentionOpen,
+  items: mentionItems,
+  active: mentionActive,
+  detect: detectMention,
+  pick: pickMention,
+  onKeydown: onMentionKeydown,
+} = useMentionSuggest(content, textareaEl);
+
 /** 匿名发布（不公开署名） */
 const anonymous = ref(false);
 /** 预览模式 */
@@ -86,8 +100,6 @@ function focus(): void {
   textareaEl.value?.focus();
 }
 
-const textareaEl = ref<HTMLTextAreaElement | null>(null);
-
 defineExpose({ focus });
 </script>
 
@@ -97,14 +109,27 @@ defineExpose({ focus });
     <div v-if="preview" class="min-h-[72px] rounded-lg bg-page px-3 py-2">
       <MarkdownRenderer :content="previewContent" />
     </div>
-    <textarea
-      v-else
-      ref="textareaEl"
-      v-model="content"
-      class="min-h-[72px] w-full resize-y rounded-lg bg-page px-3 py-2 text-base sm:text-sm outline-none placeholder:text-ink-soft/60"
-      :placeholder="placeholder"
-      maxlength="300"
-    />
+    <div v-else class="relative">
+      <textarea
+        ref="textareaEl"
+        v-model="content"
+        class="min-h-[72px] w-full resize-y rounded-lg bg-page px-3 py-2 text-base sm:text-sm outline-none placeholder:text-ink-soft/60"
+        :placeholder="placeholder"
+        maxlength="300"
+        @input="detectMention"
+        @click="detectMention"
+        @keydown="onMentionKeydown"
+      />
+
+      <!-- @ 联想候选 -->
+      <MentionSuggestList
+        v-if="mentionOpen"
+        :items="mentionItems"
+        :active="mentionActive"
+        @pick="pickMention"
+        @hover="mentionActive = $event"
+      />
+    </div>
 
     <!-- 图形验证码 -->
     <div class="mt-1.5 px-1">

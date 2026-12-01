@@ -6,7 +6,7 @@
  */
 
 import { apiGet, apiPost, apiDelete } from "./client";
-import type { RecommendFeed } from "../types";
+import type { RecommendFeed, RecommendItem } from "../types";
 
 /** 获取推荐流（游标分页，第一页含置顶内容） */
 export function getRecommendFeed(
@@ -15,6 +15,17 @@ export function getRecommendFeed(
 ): Promise<RecommendFeed> {
   return apiGet<RecommendFeed>("/api/recommend", {
     params: { lastScore, lastId },
+  });
+}
+
+/**
+ * 24 小时热帖
+ *
+ * 排序只看互动量（点赞 ×1 + 评论 ×2）加一点新鲜度，不做分页。
+ */
+export function getHotFeed(hours = 24, limit = 30): Promise<{ items: RecommendItem[]; hours: number }> {
+  return apiGet<{ items: RecommendItem[]; hours: number }>("/api/recommend/hot", {
+    params: { hours, limit },
   });
 }
 

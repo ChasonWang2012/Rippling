@@ -53,6 +53,30 @@ export interface CheckinResult extends CheckinState {
   gained: number;
 }
 
+/** 榜单口径：近 7 天 / 累计 / 当前连签 */
+export type LeaderboardRange = "week" | "total" | "streak";
+
+/** 榜单里的一行 */
+export interface LeaderboardEntry {
+  userId: string;
+  username: string;
+  /** 打卡天数 / 累计天数 / 连签天数（按口径） */
+  value: number;
+  nameColor: string;
+}
+
+/** 榜单结果 */
+export interface LeaderboardResult {
+  range: LeaderboardRange;
+  since: string | null;
+  entries: LeaderboardEntry[];
+  me: { rank: number; value: number } | null;
+}
+
+/** 打卡排行榜 */
+export function getCheckinLeaderboard(range: LeaderboardRange): Promise<LeaderboardResult> {
+  return apiGet<LeaderboardResult>("/api/checkin/leaderboard", { params: { range } });
+}
 /** 今日运势与打卡状态 */
 export function getCheckin(): Promise<CheckinState> {
   return apiGet<CheckinState>("/api/checkin", { silentError: true });
