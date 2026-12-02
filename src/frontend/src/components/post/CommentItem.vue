@@ -6,6 +6,9 @@
 
   树状规则：评论嵌套最多 3 层，超过 3 层的回复以同层深度平铺渲染。
   子评论懒加载：点击「展开 N 条回复」时调用 GET /api/post/comments。
+
+  flat 模式（犇犇用）：只有一层，不显示「回复」也不展开子回复，
+  正文也不可点进评论详情 —— 犇犇本身没有详情页，评论不该再开一层楼。
 -->
 <script setup lang="ts">
 import { computed, ref } from "vue";
@@ -27,8 +30,10 @@ const props = withDefaults(
     comment: PostInfo;
     /** 当前嵌套深度（1 起，3 为上限） */
     depth?: number;
+    /** 平铺模式：单层评论，不回复、不展开子回复（犇犇用） */
+    flat?: boolean;
   }>(),
-  { depth: 1 }
+  { depth: 1, flat: false }
 );
 
 const emit = defineEmits<{
@@ -127,8 +132,9 @@ async function onDelete(): Promise<void> {
   }
 }
 
-/** 点击评论内容 → 评论详情页 */
+/** 点击评论内容 → 评论详情页（平铺模式没有下一层，不跳） */
 function openCommentDetail(): void {
+  if (props.flat) return;
   router.push({ name: "comment-detail", params: { id: props.comment.id } });
 }
 </script>
@@ -170,7 +176,8 @@ function openCommentDetail(): void {
 
     <!-- 内容（点击进入评论详情） -->
     <div
-      class="cursor-pointer rounded-md pressable"
+      class="rounded-md"
+      :class="flat ? '' : 'cursor-pointer pressable'"
       @click="openCommentDetail"
     >
       <MarkdownRenderer :content="comment.content" />
@@ -188,6 +195,7 @@ function openCommentDetail(): void {
         {{ formatNumber(likeCount) }}
       </button>
       <button
+        v-if="!flat"
         type="button"
         class="flex items-center gap-1 transition-colors active:text-primary"
         @click="emit('reply', comment)"
@@ -217,7 +225,7 @@ function openCommentDetail(): void {
     </div>
 
     <!-- 子回复区 -->
-    <div v-if="(comment.commentCount ?? 0) > 0 || children" class="mt-1">
+    <div v-if="!flat && ((comment.commentCount ?? 0) > 0 || children)" class="mt-1">
       <button
         v-if="!children"
         type="button"

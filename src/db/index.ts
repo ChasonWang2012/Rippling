@@ -257,6 +257,7 @@ export {
   composeBenbenContent,
   listBenben,
   countFollowing,
+  getPostKind,
 } from "./benben";
 export type { BenbenPost, BenbenScope } from "./benben";
 export type {

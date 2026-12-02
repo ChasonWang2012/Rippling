@@ -104,7 +104,8 @@ async function onSubmit(): Promise<void> {
       captchaAnswer: captchaAnswer.value.trim(),
     });
     showToast("发布成功", "success");
-    router.replace({ name: "post-detail", params: { id } });
+    // 回信息流并定位到刚发的那条：犇犇没有详情页，发完不该甩进一个帖子页
+    router.replace({ name: "benben", query: { focus: id } });
   } catch {
     // client.ts 已自动 Toast；验证码一次性，失败就换一张
     captchaEl.value?.refresh();

@@ -66,6 +66,14 @@ const canDelete = computed(
 /** 作者显示名 */
 const authorName = computed(() => comment.value?.author?.username ?? "匿名用户");
 
+/**
+ * 这条评论是不是挂在犇犇下面
+ *
+ * 犇犇没有楼层，所以它下面的评论不能再回复。从 @ 提醒点进来时
+ * 这里本来会摆一个回复框，填完才被后端拒掉，不如直接不显示。
+ */
+const noReply = ref(false);
+
 // ------------------------------------------------------------
 //  加载
 // ------------------------------------------------------------
@@ -91,6 +99,9 @@ async function load(): Promise<void> {
       guard += 1;
     }
     chain.value = parents;
+
+    // parents 已经是从根往下排的，第一个就是根帖
+    noReply.value = parents[0]?.postKind === "benben";
 
     void loadReplies();
   } catch {
@@ -307,7 +318,14 @@ onMounted(load);
         class="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-app bg-page px-3 pt-2"
         style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom))"
       >
+        <p
+          v-if="noReply"
+          class="rounded-xl border border-line bg-surface px-3 py-2.5 text-xs text-ink-soft"
+        >
+          这条评论在犇犇下面，犇犇不支持回复
+        </p>
         <CommentComposer
+          v-else
           placeholder="写下你的回复…（支持 Markdown）"
           :busy="submitting"
           @submit="onSubmit"

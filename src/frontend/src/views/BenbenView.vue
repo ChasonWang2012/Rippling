@@ -6,24 +6,24 @@
     - 关注的：只看我关注的人 + 我自己发的，需要登录
 
   内容本体是「没有标题的帖子」（post 表 title 为 NULL、blockId 为 NULL），
-  所以点进 /post/:id 就有完整的评论、点赞、收藏、举报，一样都不用重写。
+  但犇犇不是帖子：没有详情页、没有楼层。点赞与评论都在这张卡片里完成，
+  评论只有一层（见 BenbenCard / CommentItem 的 flat 模式）。
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
-import UserAvatar from "../components/user/UserAvatar.vue";
-import PostImageStrip from "../components/post/PostImageStrip.vue";
+import BenbenCard from "../components/benben/BenbenCard.vue";
 import ImageLightbox from "../components/common/ImageLightbox.vue";
 import LoadingSpinner from "../components/common/LoadingSpinner.vue";
 import EmptyState from "../components/common/EmptyState.vue";
 import ErrorState from "../components/common/ErrorState.vue";
 import { getBenbenFeed } from "../api/benben";
 import { useAuthStore } from "../stores/auth";
-import { formatNumber, formatRelativeTime } from "../utils/format";
 import type { BenbenItem, BenbenScope } from "../types";
 
 const router = useRouter();
+const route = useRoute();
 const auth = useAuthStore();
 
 /** 每页条数 */
@@ -109,9 +109,9 @@ function switchScope(key: BenbenScope): void {
   void load();
 }
 
-/** 正文预览：去掉 Markdown 图片语法（图已经在下面的图片条里了） */
-function previewText(item: BenbenItem): string {
-  return item.content.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim();
+/** 自己删掉一条 → 直接从列表移除，不用整页重拉 */
+function onDeleted(id: string): void {
+  items.value = items.value.filter((item) => item.id !== id);
 }
 
 /** 打开图片 */
@@ -119,17 +119,6 @@ function openLightbox(urls: string[], index: number): void {
   lightboxUrls.value = urls;
   lightboxIndex.value = index;
   lightboxOpen.value = true;
-}
-
-/** 进详情 */
-function openDetail(item: BenbenItem): void {
-  router.push({ name: "post-detail", params: { id: item.id } });
-}
-
-/** 进作者主页 */
-function openAuthor(item: BenbenItem): void {
-  if (!item.author?.id) return;
-  router.push({ name: "user-profile", params: { id: item.author.id } });
 }
 
 /** 去发布 */
@@ -146,7 +135,27 @@ function goLogin(): void {
   router.push({ name: "login", query: { redirect: "/benben" } });
 }
 
-onMounted(load);
+/**
+ * 发布完回来定位到刚发的那条
+ *
+ * 犇犇没有详情页，所以发完是回信息流而不是跳 /post/:id；
+ * 刚发的排在最前面，滚过去闪一下边框就够了。
+ */
+async function focusPosted(): Promise<void> {
+  const id = typeof route.query.focus === "string" ? route.query.focus : "";
+  if (!id) return;
+  await nextTick();
+  const el = document.querySelector<HTMLElement>(`[data-benben-id="${id}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.add("ring-2", "ring-primary");
+  window.setTimeout(() => el.classList.remove("ring-2", "ring-primary"), 2000);
+}
+
+onMounted(async () => {
+  await load();
+  void focusPosted();
+});
 
 // 登录态变化后重新拉：从「关注的」页去登录再回来，得把数据补上
 watch(
@@ -189,72 +198,14 @@ watch(
 
     <template v-else>
       <div v-if="items.length > 0" class="space-y-3">
-        <article
+        <BenbenCard
           v-for="item in items"
           :key="item.id"
-          class="card-base cursor-pointer pressable"
-          role="button"
-          tabindex="0"
-          @click="openDetail(item)"
-          @keydown.enter="openDetail(item)"
-        >
-          <div class="flex gap-2.5">
-            <UserAvatar
-              size="lg"
-              :src="item.author?.avatar ?? null"
-              :name="item.author?.username ?? '匿名用户'"
-              :name-color="item.author?.nameColor ?? null"
-              :anonymous="!item.author"
-              class="shrink-0"
-              @click.stop="openAuthor(item)"
-            />
-
-            <div class="min-w-0 flex-1">
-              <!-- 作者 + 时间 -->
-              <div class="flex items-baseline gap-1.5">
-                <button
-                  v-if="item.author"
-                  type="button"
-                  class="truncate text-sm font-medium"
-                  :style="{ color: item.author.nameColor ?? undefined }"
-                  @click.stop="openAuthor(item)"
-                >
-                  {{ item.author.username }}
-                </button>
-                <span v-else class="text-sm font-medium text-ink-soft">匿名用户</span>
-                <span class="shrink-0 text-[11px] text-ink-soft">
-                  {{ formatRelativeTime(item.createdAt) }}
-                </span>
-              </div>
-
-              <!-- 正文 -->
-              <p
-                v-if="previewText(item)"
-                class="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed"
-              >
-                {{ previewText(item) }}
-              </p>
-
-              <!-- 图片 -->
-              <PostImageStrip
-                :urls="item.images"
-                @open="(url, index) => openLightbox(item.images, index)"
-              />
-
-              <!-- 互动数 -->
-              <div class="mt-2 flex items-center gap-4 text-[11px] text-ink-soft">
-                <span class="flex items-center gap-1" :class="item.liked ? 'text-primary' : ''">
-                  <AppSvgIcon name="thumbUp" :size="13" />
-                  {{ formatNumber(item.likeCount ?? 0) }}
-                </span>
-                <span class="flex items-center gap-1">
-                  <AppSvgIcon name="comment" :size="13" />
-                  {{ formatNumber(item.commentCount ?? 0) }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </article>
+          :item="item"
+          :data-benben-id="item.id"
+          @open-image="openLightbox"
+          @deleted="onDeleted"
+        />
 
         <!-- 加载更多 -->
         <div class="py-2 text-center">

@@ -181,6 +181,20 @@ export async function listBenben(
 }
 
 /**
+ * 查一条帖子在 post_meta 里打的是什么 kind
+ *
+ * 详情页靠它判断：犇犇不该有帖子详情页（也没有楼层），要直接回到信息流。
+ * 普通帖子返回 null。
+ */
+export async function getPostKind(db: D1Database, postId: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT kind FROM post_meta WHERE postId = ?")
+    .bind(postId)
+    .first<{ kind: string }>();
+  return row?.kind ?? null;
+}
+
+/**
  * 我关注了多少人
  *
  * 关注流的空状态要区分「你还没关注任何人」和「关注的人还没发」，

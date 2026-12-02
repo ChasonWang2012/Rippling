@@ -198,6 +198,14 @@ async function load(): Promise<void> {
   error.value = false;
   try {
     const data = await getPost(postId);
+
+    // 犇犇没有详情页：它是流里的动态，不该有一个能盖楼的页面。
+    // 分享链接 / @提醒 / 通知带过来的 /post/:id 一律送回信息流。
+    if (data.postKind === "benben") {
+      router.replace({ name: "benben" });
+      return;
+    }
+
     post.value = data;
     liked.value = data.liked ?? false;
     likeCount.value = data.likeCount ?? 0;

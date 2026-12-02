@@ -175,6 +175,8 @@ export interface PostInfo {
   liked?: boolean;
   /** 路由层附加：分类信息明细（失物招领 / 二手市场；普通帖子为 null） */
   classified?: ClassifiedMeta | null;
+  /** 路由层附加：post_meta 里的原始 kind（"benben" 表示这是犇犇，没有详情页） */
+  postKind?: string | null;
 }
 
 // ============================================================

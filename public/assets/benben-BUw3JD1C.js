@@ -1,0 +1,1 @@
+import{Z as n,av as t}from"./index-CZcKwQb1.js";function o(e){return n("/api/benben",{params:{scope:e.scope,limit:e.limit??20,offset:e.offset??0}})}function a(e){return t("/api/benben",e)}export{a as c,o as g};

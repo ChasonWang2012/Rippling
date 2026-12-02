@@ -31,6 +31,8 @@ import {
   enrichPost,
   enrichPosts,
   getPostMeta,
+  getPostKind,
+  BENBEN_KIND,
   addActivityPoints,
   ACTIVITY_POINTS,
 } from "../db";
@@ -114,7 +116,11 @@ postRoutes.get("/", async (c) => {
   // 详情页据此在正文上方渲染价格、地点、状态等信息卡片。
   const classified = await getPostMeta(c.env.DB, post.id);
 
-  return c.json({ success: true, data: { ...enriched, classified } });
+  // post_meta 的原始 kind：犇犇没有详情页，前端据此直接回信息流，
+  // 不然用户点通知进来会看到一个能盖楼的「帖子」
+  const postKind = await getPostKind(c.env.DB, post.id);
+
+  return c.json({ success: true, data: { ...enriched, classified, postKind } });
 });
 
 // ------------------------------------------------------------
@@ -393,6 +399,27 @@ postRoutes.post("/comment", requirePermission(PERM_COMMENT), async (c) => {
       { success: false, error: { code: VALIDATION_ERROR.code, message: `评论最多 ${LIMITS.COMMENT} 字` } },
       VALIDATION_ERROR.statusCode as any
     );
+  }
+
+  // 犇犇没有楼层：对它的评论不能再被回复
+  //
+  // 界面上已经不给「回复」入口（CommentItem 的 flat 模式），这里再兜一层 ——
+  // 从通知 / 历史链接直接打接口也盖不起楼。
+  const parentRow = await c.env.DB
+    .prepare("SELECT parentId FROM post WHERE id = ?")
+    .bind(parentId)
+    .first<{ parentId: string | null }>();
+  if (parentRow?.parentId) {
+    const rootKind = await getPostKind(c.env.DB, parentRow.parentId);
+    if (rootKind === BENBEN_KIND) {
+      return c.json(
+        {
+          success: false,
+          error: { code: VALIDATION_ERROR.code, message: "犇犇的评论不能回复" },
+        },
+        VALIDATION_ERROR.statusCode as any
+      );
+    }
   }
 
   const id = await createPost(c.env.DB, {
