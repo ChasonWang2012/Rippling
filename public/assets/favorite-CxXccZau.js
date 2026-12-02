@@ -1,0 +1,1 @@
+import{Z as e,av as r}from"./index-CwoAZe9S.js";function o(){return e("/api/favorite")}function n(t,a){return r("/api/favorite/toggle",{targetType:t,targetId:a})}function c(t,a){return e("/api/favorite/check",{params:{targetType:t,targetId:a}})}export{c,o as g,n as t};

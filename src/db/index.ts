@@ -247,6 +247,18 @@ export {
   CLASSIFIED_DEFAULT_STATE,
   MARKET_CONDITIONS,
 } from "./classified";
+
+// 犇犇（短动态）
+export {
+  BENBEN_KIND,
+  BENBEN_STATE,
+  markBenben,
+  extractBenbenImages,
+  composeBenbenContent,
+  listBenben,
+  countFollowing,
+} from "./benben";
+export type { BenbenPost, BenbenScope } from "./benben";
 export type {
   ClassifiedKind,
   ClassifiedMeta,

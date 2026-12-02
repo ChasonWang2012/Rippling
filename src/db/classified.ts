@@ -95,6 +95,9 @@ export interface ClassifiedMetaInput {
 //  常量
 // ============================================================
 
+/** 分类信息的 kind 白名单（post_meta 里还有别的功能，读的时候要挑出来） */
+const KINDS: readonly ClassifiedKind[] = ["lost_found", "market"];
+
 /** 各类型的合法状态值 */
 export const CLASSIFIED_STATES: Record<ClassifiedKind, readonly string[]> = {
   lost_found: ["open", "done"],
@@ -196,7 +199,7 @@ export async function updatePostMetaState(
 //  读取
 // ============================================================
 
-/** 查一条帖子的结构化明细（普通帖子返回 null） */
+/** 查一条帖子的结构化明细（不是分类信息就返回 null） */
 export async function getPostMeta(
   db: D1Database,
   postId: string
@@ -205,7 +208,11 @@ export async function getPostMeta(
     .prepare("SELECT postId, kind, sub, state, data FROM post_meta WHERE postId = ?")
     .bind(postId)
     .first<MetaRow>();
-  return row ? rowToMeta(row) : null;
+  if (!row) return null;
+  // post_meta 是多个功能共用的表（犇犇也在这张表里打标记），
+  // 这里只认分类信息的两种 kind —— 否则犇犇详情页会冒出一张空的「¥ / 成色良好」卡
+  if (!KINDS.includes(row.kind as ClassifiedKind)) return null;
+  return rowToMeta(row);
 }
 
 /**

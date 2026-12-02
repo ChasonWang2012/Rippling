@@ -21,6 +21,7 @@ import { resolveActiveNav } from "../../utils/navActive";
 /** 主导航菜单（与底部 Tabbar 一致） */
 const MENUS = [
   { name: "home", path: "/", label: "首页", icon: "home" },
+  { name: "benben", path: "/benben", label: "犇犇", icon: "feather" },
   { name: "blocks", path: "/blocks", label: "板块", icon: "blocks" },
   { name: "apps", path: "/apps", label: "应用", icon: "apps" },
   { name: "profile", path: "/profile", label: "我的", icon: "user" },

@@ -10,6 +10,12 @@ import AppSvgIcon from "../components/layout/AppSvgIcon.vue";
 /** 应用入口配置（to 为 null 表示暂未上线） */
 const APPS = [
   {
+    name: "犇犇",
+    icon: "feather",
+    to: "/benben",
+    note: "随手发一句话、几张图",
+  },
+  {
     name: "大事记",
     icon: "calendar",
     to: "/timeline",

@@ -27,3 +27,4 @@ export { default as checkinRoutes } from "./checkin";
 export { default as captchaRoutes } from "./captcha";
 export { default as favoriteRoutes } from "./favorite";
 export { default as classifiedRoutes } from "./classified";
+export { default as benbenRoutes } from "./benben";

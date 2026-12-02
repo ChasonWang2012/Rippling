@@ -22,28 +22,50 @@
     <!--
       首屏免闪烁：自己挑过主题的人，等 JS 包下载完再上色就会先闪一下全站默认色。
       这里在解析 HTML 的阶段先把 data-theme 和四条颜色变量摆好。
-      键名必须和 src/stores/theme.ts 的 LOCAL_THEME_KEY 一致；读不出来就什么都不做，
-      store 起来以后会再用 normalizeTheme 严格校验一次（那份才是权威）。
+
+      两种来源，优先「跟随系统」：
+        rippling.theme-mode.v1 = "system" → 按系统深浅色直接用明亮 / 深色预设（内置这四色）
+        rippling.theme.v1      = 本地自定义主题（键名与 stores/theme.ts 的 LOCAL_THEME_KEY 一致）
+
+      脚本里的颜色是 themePresets.ts 里 light / dark 两套的副本 —— 这里跑在 JS 包之前，
+      引不进来，只能写死；改预设色要回来一起改。
+      store 起来以后会重新算一遍（那份才是权威）。
     -->
     <script>
       (function () {
         try {
-          var raw = localStorage.getItem("rippling.theme.v1");
-          if (!raw) return;
-          var t = JSON.parse(raw);
-          var hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-          if (!t || !hex.test(t.primaryColor) || !hex.test(t.backgroundColor) ||
-              !hex.test(t.textColor) || !hex.test(t.accentColor)) return;
           var root = document.documentElement;
-          if (typeof t.preset === "string") root.setAttribute("data-theme", t.preset);
-          root.setAttribute("data-theme-source", "local");
-          root.style.setProperty("--c-primary", t.primaryColor);
-          root.style.setProperty("--c-bg", t.backgroundColor);
-          root.style.setProperty("--c-text", t.textColor);
-          root.style.setProperty("--c-accent", t.accentColor);
+
+          // 1. 跟随系统：优先级最高，本地自定义主题直接不再参与
+          if (localStorage.getItem("rippling.theme-mode.v1") === "system") {
+            var dark =
+              !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+            root.setAttribute("data-theme", dark ? "dark" : "light");
+            root.setAttribute("data-theme-source", "system");
+            root.style.setProperty("--c-primary", dark ? "#60a5fa" : "#3b82f6");
+            root.style.setProperty("--c-bg", dark ? "#111827" : "#f9fafb");
+            root.style.setProperty("--c-text", dark ? "#f9fafb" : "#1f2937");
+            root.style.setProperty("--c-accent", dark ? "#34d399" : "#10b981");
+          } else {
+            // 2. 本地自定义主题
+            var raw = localStorage.getItem("rippling.theme.v1");
+            if (raw) {
+              var t = JSON.parse(raw);
+              var hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+              if (t && hex.test(t.primaryColor) && hex.test(t.backgroundColor) &&
+                  hex.test(t.textColor) && hex.test(t.accentColor)) {
+                if (typeof t.preset === "string") root.setAttribute("data-theme", t.preset);
+                root.setAttribute("data-theme-source", "local");
+                root.style.setProperty("--c-primary", t.primaryColor);
+                root.style.setProperty("--c-bg", t.backgroundColor);
+                root.style.setProperty("--c-text", t.textColor);
+                root.style.setProperty("--c-accent", t.accentColor);
+              }
+            }
+          }
         } catch (e) {
           // 隐私模式 / 半份 JSON：当作"没自定义过"，但别把原因吞掉
-          console.warn("[theme] 免闪烁脚本读本地主题失败:", e);
+          console.warn("[theme] 免闪烁脚本读主题失败:", e);
         }
 
         // 动效偏好：跟系统一样的效果，越早越好（不然想安静的人会先看到一次动画）
@@ -57,8 +79,8 @@
         }
       })();
     </script>
-    <script type="module" crossorigin src="/assets/index-D22IWBkd.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-DubfWuSl.css">
+    <script type="module" crossorigin src="/assets/index-DJevOIU3.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BNhiEqQ7.css">
   </head>
   <body>
     <div id="app"></div>

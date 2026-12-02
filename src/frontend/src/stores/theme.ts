@@ -6,7 +6,7 @@
  *   1. **全站主题** = 管理员在后台设的 `SiteConfig.theme`（所有人默认看到的那个）；
  *   2. **本地主题** = 这个用户自己在设置页挑的，存在 localStorage（不落库、不上传）。
  *
- * 最终生效 = 本地主题 ?? 全站主题 ?? 兜底明亮。
+ * 最终生效 = 跟随系统 ? 系统对应的明亮/深色 : (本地主题 ?? 全站主题 ?? 兜底明亮)。
  *
  * 这条"本地优先"的顺序就是需求本身：管理员哪天把全站换成深色，
  * 自己挑过主题的人**不该**被换掉 —— 只有"跟随全站"的人跟着变。
@@ -35,6 +35,38 @@ const CUSTOM_STYLE_ID = "rippling-custom-css";
  * index.html 里的免闪烁脚本读的是同一个键，改这里要一起改。
  */
 export const LOCAL_THEME_KEY = "rippling.theme.v1";
+
+/**
+ * 「跟随系统深浅」的存储键
+ *
+ * 只有 "system" 一个有效值，其余（含不存在）都表示不跟随。
+ * 用独立键而不是塞进 LOCAL_THEME_KEY：跟随系统时本地那套颜色要作废，
+ * 混在同一个对象里就会出现「跟随系统 + 一堆自定义颜色」的半份状态。
+ * index.html 的免闪烁脚本读同一个键，改这里要一起改。
+ */
+export const THEME_MODE_KEY = "rippling.theme-mode.v1";
+
+/** 系统深浅色的媒体查询 */
+const PREFERS_DARK = "(prefers-color-scheme: dark)";
+
+/** 读「跟随系统」开关 */
+function readFollowSystem(): boolean {
+  try {
+    return localStorage.getItem(THEME_MODE_KEY) === "system";
+  } catch {
+    return false;
+  }
+}
+
+/** 写「跟随系统」开关（不开就删键，别留垃圾） */
+function writeFollowSystem(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(THEME_MODE_KEY, "system");
+    else localStorage.removeItem(THEME_MODE_KEY);
+  } catch {
+    /* 隐私模式下写不了就只在这次会话里生效 */
+  }
+}
 
 /** 读本地主题（坏了就当没有，并清掉，免得每次启动都在同一处踩一下） */
 function readLocalTheme(): SiteConfigTheme | null {
@@ -75,6 +107,12 @@ export const useThemeStore = defineStore("theme", {
     loaded: false,
     /** 用户自己挑的主题；null = 跟随全站 */
     localTheme: null as SiteConfigTheme | null,
+    /** 是否跟随系统深浅色（开启时忽略本地主题与全站主题） */
+    followSystem: false,
+    /** 系统当前是不是深色（由 matchMedia 驱动，变化时触发重绘） */
+    systemDark: false,
+    /** matchMedia 监听只挂一次 */
+    systemListenerAttached: false,
   }),
 
   getters: {
@@ -84,8 +122,9 @@ export const useThemeStore = defineStore("theme", {
     siteIcon: (state) => state.config?.siteIcon ?? "",
     /** 管理员设的全站主题 */
     siteTheme: (state): SiteConfigTheme => coerceSiteTheme(state.config?.theme),
-    /** 最终生效的主题（本地优先） */
+    /** 最终生效的主题：跟随系统 > 本地主题 > 全站主题 */
     theme(): SiteConfigTheme {
+      if (this.followSystem) return themeForPreset(this.systemDark ? "dark" : "light");
       return this.localTheme ?? this.siteTheme ?? DEFAULT_THEME;
     },
     /** 当前主题预设 */
@@ -105,6 +144,44 @@ export const useThemeStore = defineStore("theme", {
      */
     init(): void {
       this.localTheme = readLocalTheme();
+      this.followSystem = readFollowSystem();
+      this.watchSystem();
+      this.applyTheme();
+    },
+
+    /**
+     * 绑定系统深浅色
+     *
+     * 只挂一次监听（组件级 store 单例，重复挂会叠加回调）。
+     * 系统切色时改 systemDark；只有正在「跟随系统」才需要立刻重绘。
+     */
+    watchSystem(): void {
+      if (typeof window === "undefined" || !window.matchMedia) return;
+      const mq = window.matchMedia(PREFERS_DARK);
+      this.systemDark = mq.matches;
+
+      if (this.systemListenerAttached) return;
+      this.systemListenerAttached = true;
+      mq.addEventListener("change", (event) => {
+        this.systemDark = event.matches;
+        if (this.followSystem) this.applyTheme();
+      });
+    },
+
+    /**
+     * 开关「跟随系统深浅」
+     *
+     * 打开时把本地自定义主题清掉：两者语义互斥，
+     * 留着只会在下次关闭跟随系统时突然"复活"一套用户早就忘了的颜色。
+     */
+    setFollowSystem(on: boolean): void {
+      this.followSystem = on;
+      writeFollowSystem(on);
+      if (on) {
+        this.localTheme = null;
+        writeLocalTheme(null);
+      }
+      this.watchSystem();
       this.applyTheme();
     },
 
@@ -163,6 +240,9 @@ export const useThemeStore = defineStore("theme", {
       }
       this.localTheme = next;
       writeLocalTheme(next);
+      // 开始自定义颜色就意味着不再跟随系统
+      this.followSystem = false;
+      writeFollowSystem(false);
       this.applyTheme();
     },
 
@@ -170,6 +250,9 @@ export const useThemeStore = defineStore("theme", {
     clearLocalTheme(): void {
       this.localTheme = null;
       writeLocalTheme(null);
+      // 「恢复跟随全站」也要退出跟随系统，否则按了没反应
+      this.followSystem = false;
+      writeFollowSystem(false);
       this.applyTheme();
     },
 
@@ -217,7 +300,10 @@ export const useThemeStore = defineStore("theme", {
       // 1. 预设主题（data-theme 触发 theme.css 中的变量组）
       root.setAttribute("data-theme", active.preset);
       // 本地自定义期间给个标记，方便排查"这套颜色哪来的"
-      root.setAttribute("data-theme-source", this.hasLocalTheme ? "local" : "site");
+      root.setAttribute(
+        "data-theme-source",
+        this.followSystem ? "system" : this.hasLocalTheme ? "local" : "site"
+      );
 
       // 2. 具体颜色覆写（优先于预设）
       root.style.setProperty("--c-primary", active.primaryColor);

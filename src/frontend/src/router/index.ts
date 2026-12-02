@@ -45,6 +45,8 @@ const ConfessionDetailView = () => import("../views/ConfessionDetailView.vue");
 const LostFoundView = () => import("../views/LostFoundView.vue");
 const MarketView = () => import("../views/MarketView.vue");
 const ClassifiedCreateView = () => import("../views/ClassifiedCreateView.vue");
+const BenbenView = () => import("../views/BenbenView.vue");
+const BenbenCreateView = () => import("../views/BenbenCreateView.vue");
 const VoteView = () => import("../views/VoteView.vue");
 const VoteDetailView = () => import("../views/VoteDetailView.vue");
 const BlockDetailView = () => import("../views/BlockDetailView.vue");
@@ -236,6 +238,19 @@ const routes: RouteRecordRaw[] = [
         component: ClassifiedCreateView,
         props: { kind: "market" },
         meta: { title: "发布二手物品", showBack: true, requiresAuth: true },
+      },
+      {
+        // 犇犇：没有标题的短动态。底部导航有独立入口，所以不挂在某个 Tab 下面
+        path: "benben",
+        name: "benben",
+        component: BenbenView,
+        meta: { title: "犇犇" },
+      },
+      {
+        path: "benben/new",
+        name: "benben-new",
+        component: BenbenCreateView,
+        meta: { title: "发犇犇", showBack: true, showTabbar: false, requiresAuth: true },
       },
       {
         path: "vote",

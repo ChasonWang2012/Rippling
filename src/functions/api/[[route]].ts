@@ -41,7 +41,7 @@ import { loginWall } from "../../middleware/loginWall";
 import type { AppContextVars } from "../../middleware/auth";
 import { deviceMiddleware } from "../../middleware/device";
 import { edgeCache } from "../../middleware/edgeCache";
-import { postRoutes, likeRoutes, confessionRoutes, timelineRoutes, voteRoutes, recommendRoutes, searchRoutes, followRoutes, questionRoutes, notificationRoutes, blockRoutes, ticketRoutes, adminRoutes, adminLogRoutes, permissionRoutes, uploadRoutes, imageRoutes, userRoutes, setupRoutes, checkinRoutes, captchaRoutes, favoriteRoutes, classifiedRoutes } from "../../routes";
+import { postRoutes, likeRoutes, confessionRoutes, timelineRoutes, voteRoutes, recommendRoutes, searchRoutes, followRoutes, questionRoutes, notificationRoutes, blockRoutes, ticketRoutes, adminRoutes, adminLogRoutes, permissionRoutes, uploadRoutes, imageRoutes, userRoutes, setupRoutes, checkinRoutes, captchaRoutes, favoriteRoutes, classifiedRoutes, benbenRoutes } from "../../routes";
 import { nowISO } from "../../utils/time";
 import { NOT_FOUND } from "../../utils/errors";
 import { getSiteConfig } from "../../db";
@@ -185,6 +185,7 @@ app.route("/api/user", userRoutes);
 app.route("/api/checkin", checkinRoutes);
 app.route("/api/favorite", favoriteRoutes);
 app.route("/api/classified", classifiedRoutes);
+app.route("/api/benben", benbenRoutes);
 
 // 图片验证码（发帖 / 回帖用）
 app.route("/api/captcha", captchaRoutes);

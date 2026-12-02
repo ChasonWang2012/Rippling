@@ -444,6 +444,19 @@ async function handleBuyTier(tier: ColorTierOption): Promise<void> {
 /** 当前生效的主题（给模板用；也是颜色框的初值） */
 const activeTheme = computed(() => theme.theme);
 
+/** 主题来源：跟随系统 / 我自己的 / 跟随全站 */
+const themeSourceLabel = computed(() => {
+  if (theme.followSystem) return "跟随系统";
+  return theme.hasLocalTheme ? "我自己的" : "跟随全站";
+});
+
+/** 开关「跟随系统深浅」 */
+function toggleFollowSystem(event: Event): void {
+  const on = (event.target as HTMLInputElement).checked;
+  theme.setFollowSystem(on);
+  showToast(on ? "已改为跟随系统深浅" : "已取消跟随系统", "success");
+}
+
 /** 预设色块里的三个色点（从共享表取，别在这里再写一份颜色） */
 function presetDots(preset: ThemePreset): string[] {
   return [
@@ -465,7 +478,7 @@ function onColorInput(field: keyof Omit<SiteConfigTheme, "preset">, event: Event
 
 /** "跟随全站"：把本地那份删掉，回到管理员设的默认 */
 function followSite(): void {
-  if (!theme.hasLocalTheme) return;
+  if (!theme.hasLocalTheme && !theme.followSystem) return;
   theme.clearLocalTheme();
   showToast("已恢复跟随全站主题", "success");
 }
@@ -707,11 +720,27 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
         <h3 class="font-semibold">主题</h3>
         <span
           class="rounded-full px-2 py-0.5 text-xs"
-          :class="theme.hasLocalTheme ? 'bg-primary/10 text-primary' : 'bg-page text-ink-soft'"
+          :class="theme.hasLocalTheme || theme.followSystem ? 'bg-primary/10 text-primary' : 'bg-page text-ink-soft'"
         >
-          {{ theme.hasLocalTheme ? "我自己的" : "跟随全站" }}
+          {{ themeSourceLabel }}
         </span>
       </div>
+
+      <!-- 跟随系统深浅：打开后忽略下面所有自定义，系统深色就用深色主题 -->
+      <label class="mb-3 flex items-center justify-between rounded-xl border border-line px-3 py-2.5 text-sm">
+        <span>
+          跟随系统深浅
+          <span class="mt-0.5 block text-xs text-ink-soft">
+            系统切到深色时自动换成深色主题，手机上最省事
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          class="h-5 w-5 shrink-0 accent-[var(--c-primary)]"
+          :checked="theme.followSystem"
+          @change="toggleFollowSystem"
+        />
+      </label>
 
       <!-- 预设：每个按钮自带三个色点，选中的那套描边 -->
       <div class="grid grid-cols-2 gap-2">
@@ -782,7 +811,7 @@ const currentAvatar = computed(() => myAvatarUrl.value ?? auth.session?.user?.im
       </label>
 
       <button
-        v-if="theme.hasLocalTheme"
+        v-if="theme.hasLocalTheme || theme.followSystem"
         type="button"
         class="btn-secondary mt-3 w-full"
         @click="followSite"
