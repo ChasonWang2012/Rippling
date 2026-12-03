@@ -17,6 +17,7 @@
  * （"加载更多"点了没反应就是这个原因）。候选上限见 SCAN_LIMIT。
  */
 
+import { EXCLUDE_BENBEN_SQL } from "./benben";
 import type { CurrentUser } from "../utils/permission";
 import { can } from "../utils/permission";
 import { PERM_MANAGE_BLOCK, PERM_VIEW_ANONYMOUS_IDENTITY } from "../shared/permissions";
@@ -200,6 +201,7 @@ export async function searchPosts(
        WHERE (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
          AND parentId IS NULL
          AND isDeleted = 0 AND isArchived = 0
+         AND ${EXCLUDE_BENBEN_SQL}
        ORDER BY rank ASC, createdAt DESC
        LIMIT ?`
     )

@@ -17,6 +17,7 @@
  *   - D1 中 isArchived=1 或记录不存在时，尝试从归档文件加载
  */
 
+import { EXCLUDE_BENBEN_SQL } from "./benben";
 import type { CurrentUser } from "../utils/permission";
 import { can } from "../utils/permission";
 import type { ArchiveEnv } from "../utils/archive";
@@ -479,7 +480,10 @@ export async function listUserPosts(
 ): Promise<PostInfo[]> {
   const rows = await db
     .prepare(
-      "SELECT * FROM post WHERE authorId = ? AND parentId IS NULL AND isDeleted = 0 ORDER BY createdAt DESC LIMIT ? OFFSET ?"
+      `SELECT * FROM post
+       WHERE authorId = ? AND parentId IS NULL AND isDeleted = 0
+         AND ${EXCLUDE_BENBEN_SQL}
+       ORDER BY createdAt DESC LIMIT ? OFFSET ?`
     )
     .bind(userId, limit, offset)
     .all<{

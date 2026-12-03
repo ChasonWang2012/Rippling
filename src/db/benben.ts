@@ -24,6 +24,20 @@ import { nowISO } from "../utils/time";
 /** post_meta.kind 里犇犇的取值 */
 export const BENBEN_KIND = "benben";
 
+/**
+ * 排除犇犇的 SQL 条件
+ *
+ * 犇犇写的是 post 表（title 与 blockId 均为 NULL），所以任何「顶级帖子」查询
+ * 都会顺手把它捞出来 —— 首页推荐、24h 热榜、搜索、个人主页的帖子列表都中招。
+ * 犇犇有自己的信息流，不该混进「帖子」里，否则点进去会被弹回 /benben，
+ * 列表里那条又凭空消失，看起来像 bug。
+ *
+ * 用 NOT EXISTS 而不是 NOT IN：post_meta 有 postId 主键，走索引即可。
+ * 使用时把 post 换成对应查询的表名 / 别名。
+ */
+export const EXCLUDE_BENBEN_SQL =
+  "NOT EXISTS (SELECT 1 FROM post_meta _b WHERE _b.postId = post.id AND _b.kind = 'benben')";
+
 /** 犇犇的状态（目前只有发布态，留位给以后的审核 / 下沉） */
 export const BENBEN_STATE = "published";
 

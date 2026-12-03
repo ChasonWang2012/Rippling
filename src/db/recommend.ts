@@ -25,6 +25,7 @@ import { can } from "../utils/permission";
 import { PERM_MANAGE_BLOCK, PERM_VIEW_ANONYMOUS_IDENTITY } from "../shared/permissions";
 import { nowISO } from "../utils/time";
 import { getSiteConfig } from "./siteConfig";
+import { EXCLUDE_BENBEN_SQL } from "./benben";
 import { computeNameColor, loadNameColors, type UserLevel } from "../utils/userLevel";
 
 // ============================================================
@@ -203,6 +204,7 @@ export async function listRecommendations(
         `SELECT id, parentId, authorId, authorVisible, title, content, visibility, blockId, isPinned, createdAt
          FROM post
          WHERE parentId IS NULL AND isDeleted = 0 AND isArchived = 0
+           AND ${EXCLUDE_BENBEN_SQL}
          ORDER BY createdAt DESC LIMIT ?`
       )
       .bind(FETCH_LIMIT)
@@ -486,6 +488,7 @@ export async function listHotPosts(
       `SELECT id, parentId, authorId, authorVisible, title, content, visibility, blockId, isPinned, createdAt
        FROM post
        WHERE parentId IS NULL AND isDeleted = 0 AND isArchived = 0 AND createdAt >= ?
+         AND ${EXCLUDE_BENBEN_SQL}
        ORDER BY createdAt DESC LIMIT ?`
     )
     .bind(since, FETCH_LIMIT)
